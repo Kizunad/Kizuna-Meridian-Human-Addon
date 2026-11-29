@@ -33,6 +33,7 @@ public final class HumanTechniqueAnimations {
     private static final float FULL_RATE = 1;
     private static final List<String> HANDED_PRESENTATIONS = List.of(
             "meridian_story:yunxi_",
+            "meridian_story:taiji_",
             "meridian_door_breaker:door_breaker_",
             "meridian_wayfarer:wayfarer_",
             "meridian_piglin_sword:piglin_sword_");

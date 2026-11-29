@@ -67,6 +67,16 @@ public class HumanTechniqueAnimationsTest {
     }
 
     @Test
+    public void taijiClipsFollowTheFrozenSwordHand() {
+        // 《苇间剑谱》的剪辑按 taiji_ 前缀分主副手，和云溪同一条规则。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String clip : List.of("taiji_huangfeng_rudong", "taiji_fenghuang_zhanchi", "taiji_fengsao_meihua")) {
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
     public void yunxiClipsFollowTheFrozenSwordHand() {
         // 四式在同一方向下只由施放快照选择出剑侧。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
