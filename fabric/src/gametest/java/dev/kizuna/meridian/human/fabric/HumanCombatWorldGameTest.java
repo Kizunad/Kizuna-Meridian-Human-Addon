@@ -34,7 +34,8 @@ public final class HumanCombatWorldGameTest {
     private static final double HOOK_MULTIPLIER = 1.2;
     private static final double KNOCK_FIRST_MULTIPLIER = 0.3;
     private static final int KNOCK_LAST_STRIKE = 2;
-    private static final double CLEAVE_TWO_HAND_DAMAGE = 27;
+    // 破门斩倍率随数值平衡 B 组从 2.5 降到 2.0（BALANCE-TASK.md）：铁斧 9 × 2.0 × 双手 1.2。
+    private static final double CLEAVE_TWO_HAND_DAMAGE = 21.6;
     private static final int SHIELD_READY_TICKS = 6;
     private static final int SHIELD_AXE_TICKS = 100;
     private static final int SHIELD_SWORD_TICKS = 40;

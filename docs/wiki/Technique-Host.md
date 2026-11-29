@@ -89,6 +89,7 @@ Damage 的 `DamageInput.guarded` 提供本击冻结的 body/cast 身份，匹配
 
 宿主先按生物资格、视线、距离、前后朝向和扇形筛选目标，再交给功法库的 `TechniqueStrikeTargets`
 处理单击上限、整式目标上限和 `dedup_group` 去重。单体射线没有命中时使用后备锥，不会凭空命中实体。
+玩家开着辅助瞄准时，按上面筛完一个目标都没有，再由功法库 `TechniqueAimAssist` 在加宽、加远的范围里吸一个（同一套资格和视线检查，选中的目标优先，否则取离准星最近的）；生物不吸。
 
 腿的剂量是 `(base_damage + armor_damage × boot_armor) × 本击倍率`；拳的剂量是书级
 `arm_rules.base_damage × 本击倍率`，`BOTH_ARMS` 再乘 1.2。手里的东西不参与出拳伤害，也不扣耐久。

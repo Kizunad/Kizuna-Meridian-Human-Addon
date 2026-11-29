@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.human.fabric;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -206,10 +207,17 @@ public final class HumanLimbStrikes {
                 return List.of(single.get());
             }
         }
-        return nearby.stream()
+        List<LivingEntity> inSector = nearby.stream()
                 .filter(target -> actor.distanceToSqr(target) <= distance * distance)
                 .filter(target -> inSector(target, strike))
                 .toList();
+        if (!inSector.isEmpty()) {
+            return inSector;
+        }
+        // 玩家的辅助瞄准：按原规则没打到人时，准星附近的一个人吸过来；只吸一个，NPC 和关着辅助的玩家为空。
+        var zone = new TechniqueAimAssist.Zone(distance, strike.getAngle().getValue(), yaw(strike),
+                effect.getTargetId());
+        return TechniqueAimAssist.pick(actor, zone, this::eligible).map(List::of).orElse(List.of());
     }
 
     private boolean eligible(LivingEntity target) {
@@ -250,12 +258,16 @@ public final class HumanLimbStrikes {
     }
 
     private Vec3 facing(LimbStrike strike) {
+        return Vec3.directionFromRotation(0, yaw(strike));
+    }
+
+    private float yaw(LimbStrike strike) {
         // 身后打击把方向翻转 180 度，其余沿施放者当前水平朝向。
         double yaw = actor.getYRot();
         if (strike.getFacing() == StrikeFacing.STRIKE_BACKWARD) {
             yaw += BACKWARD_YAW;
         }
-        return Vec3.directionFromRotation(0, (float) yaw);
+        return (float) yaw;
     }
 
     /** 施放者一侧的差别：敌我、声明目标、靴子和声音类别。 */
