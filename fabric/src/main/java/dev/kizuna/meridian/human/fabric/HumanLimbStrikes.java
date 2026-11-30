@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
@@ -68,6 +69,8 @@ public final class HumanLimbStrikes {
         actor.swing(swingHand(strike));
         playAttackSound();
         List<LivingEntity> candidates = candidates(effect, strike);
+        TechniqueDodges.resolve(actor, effect, host::hittable, (target, origin) -> wouldHit(origin, strike),
+                candidates);
         List<String> selected = TechniqueStrikeTargets.select(strike, groups,
                 candidates.stream().map(LivingEntity::getStringUUID).toList());
         groups.computeIfAbsent(strike.getDedupGroup(), ignored -> new HashSet<>()).addAll(selected);
@@ -243,9 +246,19 @@ public final class HumanLimbStrikes {
                         .clip(start, limit).orElseThrow().distanceToSqr(start)));
     }
 
+    private boolean wouldHit(Vec3 position, LimbStrike strike) {
+        // 有人若还站在 position，这一拳脚够不够得着：距离和扇形与选目标同一套。
+        double distance = strike.getDistance().getValue();
+        return actor.position().distanceToSqr(position) <= distance * distance && inSector(position, strike);
+    }
+
     private boolean inSector(LivingEntity target, LimbStrike strike) {
+        return inSector(target.position(), strike);
+    }
+
+    private boolean inSector(Vec3 position, LimbStrike strike) {
         // 扇形只比较水平夹角，目标高度仍由最大距离和视线过滤控制。
-        Vec3 delta = target.position().subtract(actor.position()).multiply(1, 0, 1);
+        Vec3 delta = position.subtract(actor.position()).multiply(1, 0, 1);
         if (delta.lengthSqr() == 0) {
             return true;
         }

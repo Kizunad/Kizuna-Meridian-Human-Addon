@@ -458,8 +458,11 @@ public final class HumanTechniqueGameTest {
                 .setCastId(request.getCastId())
                 .setActiveEndMillis(active.getActiveEndMillis())
                 .setRecoveryEndMillis(active.getRecoveryEndMillis())
-                .setEnding(CastPhase.CANCELLED)
-                .build();
+                .setEnding(CastPhase.CANCELLED);
+        if (active.hasPractice()) {
+            // 没有战果的施放原样留下起手锁定的练招记录，迟到的闪避据此对照。
+            history.setPractice(active.getPractice());
+        }
         long cooldownStart = Math.min(snapshot.settledAt().elapsedMillis(), active.getRecoveryEndMillis());
         long cooldownEnd = cooldownStart + HumanTechniqueTestCatalog.COOLDOWN_MILLIS;
         var expected = paid.toBuilder()

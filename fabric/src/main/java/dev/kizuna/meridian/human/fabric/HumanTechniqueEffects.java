@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.human.fabric;
 
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldImpulses;
@@ -117,6 +118,8 @@ final class HumanTechniqueEffects {
         if (effect.hasStatusBenefit()) {
             TechniqueStatusBenefits.apply(player, effect.getStatusBenefit());
         } else if (effect.hasImpulse()) {
+            // 推步之前登记起点，敌方这一击落空时据此裁定有效闪避。
+            TechniqueDodges.stepped(player, effect);
             Vec3 direction = impulseDirection(player, effect);
             if (effect.getImpulse().hasMaximumDistance()) {
                 // 定距短移由共用执行器量距离、记朝向，受阻时取消同一施放此后的打击。
