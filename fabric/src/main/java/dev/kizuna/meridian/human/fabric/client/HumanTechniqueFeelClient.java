@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric.client;
 
+import dev.kizuna.meridian.technique.fabric.client.FightVfxClient;
 import dev.kizuna.meridian.technique.fabric.client.TechniqueCastStatusClient;
 import dev.kizuna.meridian.technique.fabric.client.TechniqueFeelSettings;
 import dev.kizuna.meridian.technique.fabric.client.TechniqueImpactFeel;
@@ -23,6 +24,8 @@ public final class HumanTechniqueFeelClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         // 命中事件来自功法库，动画时钟与拖尾 API 来自 PA，Human 只负责把两者接起来。
+        // 命中事件本就只为本机玩家出的招发出；风痕也接到同一个格斗特效总开关，NPC 和别的玩家挥击不画。
+        SwingTrails.drawFor(FightVfxClient::shows);
         TechniqueImpactFeel.IMPACT.register(this::impact);
         TechniqueCastStatusClient.addListener(new TechniqueCastStatusClient.Listener() {
             @Override

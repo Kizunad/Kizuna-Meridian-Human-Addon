@@ -64,6 +64,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefi
 import dev.kizuna.meridian.technique.server.TechniqueBreathingPractice;
 import dev.kizuna.meridian.technique.server.TechniqueBreathingPractice.Settlement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
+import dev.kizuna.meridian.technique.server.TechniqueBodyCache;
 import dev.kizuna.meridian.technique.server.TechniqueBodyStamp;
 import dev.kizuna.meridian.technique.server.TechniqueErrors;
 import dev.kizuna.meridian.technique.server.TechniqueHost;
@@ -109,6 +110,8 @@ final class HumanPlayerBody {
 
     private final BodyId id;
     private final InMemoryBodyStore store;
+    /** 交给功法库的快照和协议消息，按身体版本缓存；随本对象存亡，读档换新对象，死亡和复活都推进版本。 */
+    private final TechniqueBodyCache techniqueBody = new TechniqueBodyCache();
     private final BodyCommandHandler<String> commands;
     private Motion motion = Motion.IDLE;
     private long targetMillis;
@@ -553,6 +556,16 @@ final class HumanPlayerBody {
     public BodySnapshot snapshot() {
         // 暴露不可变权威事实供保存和展示，不提供外部写入入口。
         return store.find(id).orElseThrow();
+    }
+
+    BodySnapshot techniqueBody() {
+        // 交给功法库的快照按身体版本缓存，与 techniqueMessage() 同一版本。
+        return techniqueBody.body(snapshot());
+    }
+
+    BodyMessages.BodySnapshot techniqueMessage() {
+        // 同一版本的协议消息只转一次，提交推进了版本才重转。
+        return techniqueBody.message(snapshot());
     }
 
     /**

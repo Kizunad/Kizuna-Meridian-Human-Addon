@@ -1,10 +1,11 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.human.server.HumanErrors;
-import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestFailure;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItems;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueActivityCommit;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostFacts;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueHostRequest;
@@ -37,6 +38,11 @@ public final class HumanTechniqueHost implements TechniqueHostEntrypoint {
     private static final HumanTechniqueEffects effects = new HumanTechniqueEffects();
     private static final Set<UUID> ready = new HashSet<>();
     private static final Set<UUID> impulseMovement = new HashSet<>();
+    /** 进程内 inspect 用的固定请求：只表示「查询」，玩家由参数给出，请求号不经协议回显。 */
+    private static final TechniqueHostRequest LOCAL_INSPECT = TechniqueHostRequest.newBuilder()
+            .setRequestId("human_local_inspect")
+            .setInspect(true)
+            .build();
 
     public static boolean isCasting(UUID playerId) {
         // 原版攻击入口只查询实体效果锁，不创建或修改身体。
@@ -193,17 +199,31 @@ public final class HumanTechniqueHost implements TechniqueHostEntrypoint {
         TechniqueHostRequest request = TechniqueProtocol.decodeHost(payload);
         var response = TechniqueHostResponse.newBuilder()
                 .setRequestId(request.getRequestId());
+        respond(UUID.fromString(request.getEntityUuid()), request, response);
+        return encode(response);
+    }
+
+    @Override
+    public Optional<TechniqueProtocol.HostReply> inspect(UUID entityUuid) {
+        // 进程内 inspect 与字节 inspect 走同一段认领和结清，身体直接给按版本缓存的快照。
+        var response = TechniqueHostResponse.newBuilder().setRequestId(LOCAL_INSPECT.getRequestId());
+        Optional<BodySnapshot> body = respond(entityUuid, LOCAL_INSPECT, response);
+        return Optional.of(new TechniqueProtocol.HostReply(response.build(), body));
+    }
+
+    private Optional<BodySnapshot> respond(UUID playerId, TechniqueHostRequest request,
+                                           TechniqueHostResponse.Builder response) {
+        // 回执写进 response；inspect 成功时返回同一版本的身体快照，其余结果为空。
         Binding current = binding;
         if (current == null) {
-            return encode(response.setUnbound(true /* unbound */));
+            return unbound(response);
         }
         if (!current.server().isSameThread()) {
             return failure(response, FailureCode.ACCESS_DENIED);
         }
-        UUID playerId = UUID.fromString(request.getEntityUuid());
         ServerPlayer player = current.server().getPlayerList().getPlayer(playerId);
         if (player == null) {
-            return encode(response.setUnbound(true /* unbound */));
+            return unbound(response);
         }
         if (current.failed().test(playerId)) {
             return failure(response, FailureCode.BODY_PAUSED);
@@ -212,13 +232,13 @@ public final class HumanTechniqueHost implements TechniqueHostEntrypoint {
             return failure(response, FailureCode.INTERNAL_ERROR);
         }
         if (!ready.contains(playerId)) {
-            return encode(response.setUnbound(true /* unbound */));
+            return unbound(response);
         }
         HumanPlayerBody body = current.state().find(playerId);
         if (body == null) {
-            return encode(response.setUnbound(true /* unbound */));
+            return unbound(response);
         }
-        return execute(current, player, body, request);
+        return execute(current, player, body, request, response);
     }
 
     @Override
@@ -239,31 +259,34 @@ public final class HumanTechniqueHost implements TechniqueHostEntrypoint {
         return body.bodyStamp(nowMillis(current));
     }
 
-    private byte[] execute(Binding current, ServerPlayer player, HumanPlayerBody body,
-                           TechniqueHostRequest request) {
+    private Optional<BodySnapshot> execute(Binding current, ServerPlayer player, HumanPlayerBody body,
+                                           TechniqueHostRequest request, TechniqueHostResponse.Builder response) {
         // 所有分支在服务端主线程串行执行，时间结算的变化也必须保存并投影；身体版本没变就不必重推视图。
-        var response = TechniqueHostResponse.newBuilder()
-                .setRequestId(request.getRequestId());
         long nowMillis = nowMillis(current);
         long revision = body.snapshot().revision();
         try {
             if (request.hasActivity()) {
-                return activity(body, nowMillis, request);
+                activity(body, nowMillis, request, response);
+                return Optional.empty();
             }
             if (request.hasInspect()) {
                 body.settle(nowMillis);
                 recoverIfDead(player);
-                response.setBody(BodyProtobuf.toMessage(body.snapshot()));
-                response.setHeldItems(HumanTechniqueHeldItems.inspect(player));
+                BodySnapshot inspected = body.techniqueBody();
+                HeldItems heldItems = HumanTechniqueHeldItems.inspect(player);
                 TechniqueHostFacts facts = HumanTechniqueFacts.inspect(player);
+                TechniqueProtocol.validateInspectFacts(heldItems, facts);
+                response.setBody(body.techniqueMessage());
+                response.setHeldItems(heldItems);
                 response.setInspectFacts(facts);
-            } else if (request.hasEffect()) {
-                effects.submit(player, new TechniqueHost.EffectSubmission(request.getRequestId(), request.getEffect()));
-                response.setEffectAccepted(true /* effectAccepted */);
-            } else {
+                return Optional.of(inspected);
+            }
+            if (!request.hasEffect()) {
                 throw HumanErrors.invalid(HumanErrors.INVALID_TECHNIQUE_OPERATION);
             }
-            return encode(response);
+            effects.submit(player, new TechniqueHost.EffectSubmission(request.getRequestId(), request.getEffect()));
+            response.setEffectAccepted(true /* effectAccepted */);
+            return Optional.empty();
         } catch (HumanErrors.HostRejected rejected) {
             return failure(response, rejected.code());
         } catch (TechniqueErrors.HostRejected rejected) {
@@ -279,24 +302,32 @@ public final class HumanTechniqueHost implements TechniqueHostEntrypoint {
         }
     }
 
-    private byte[] activity(HumanPlayerBody body, long nowMillis, TechniqueHostRequest request) {
+    private static void activity(HumanPlayerBody body, long nowMillis, TechniqueHostRequest request,
+                                 TechniqueHostResponse.Builder response) {
         // 只将 Framework 的实际提交版本和原活动一起返回，业务失败保持原始失败码。
-        var response = TechniqueHostResponse.newBuilder().setRequestId(request.getRequestId());
         var result = body.applyTechnique(nowMillis, request);
         if (result.hasFailure()) {
-            return failure(response, result.getFailure().getCode());
+            failure(response, result.getFailure().getCode());
+            return;
         }
         TechniqueActivityCommit commit = TechniqueActivityCommit.newBuilder()
                 .setRevision(result.getCommandCommitted().getRevision())
                 .setActivity(request.getActivity())
                 .build();
-        return encode(response.setActivity(commit));
+        response.setActivity(commit);
     }
 
-    private static byte[] failure(TechniqueHostResponse.Builder response, FailureCode code) {
+    private static Optional<BodySnapshot> failure(TechniqueHostResponse.Builder response, FailureCode code) {
         // 保留 Framework 原始失败码，不把版本冲突或业务拒绝改写成宿主故障。
         RequestFailure failure = RequestFailure.newBuilder().setCode(code).build();
-        return encode(response.setFailure(failure));
+        response.setFailure(failure);
+        return Optional.empty();
+    }
+
+    private static Optional<BodySnapshot> unbound(TechniqueHostResponse.Builder response) {
+        // 不认领：功法库据此作废路由或继续探测别的宿主。
+        response.setUnbound(true /* unbound */);
+        return Optional.empty();
     }
 
     private static byte[] encode(TechniqueHostResponse.Builder response) {
