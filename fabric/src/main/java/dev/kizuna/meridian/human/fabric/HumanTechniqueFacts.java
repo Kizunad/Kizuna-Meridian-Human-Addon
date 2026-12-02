@@ -22,7 +22,7 @@ final class HumanTechniqueFacts {
         var facts = TechniqueHostFacts.newBuilder()
                 .setGrounded(player.onGround())
                 .setInWater(player.isInWater())
-                .setClimbing(player.onClimbable())
+                .setClimbing(climbing(player))
                 .setRiding(player.isPassenger())
                 .setGliding(player.isFallFlying());
         ItemStack boots = player.getItemBySlot(EquipmentSlot.FEET);
@@ -31,6 +31,15 @@ final class HumanTechniqueFacts {
             facts.setBootDurability(remainingDurability(boots));
         }
         return facts.build();
+    }
+
+    /**
+     * 攀爬要读脚下方块。区块卸载时原版在 DistanceManager.runAllUpdates 里逐个降级区块并发实体回调；
+     * 若这时有人采集事实，脚下区块已不就绪，读方块会同步再跑一遍 runAllUpdates，清空外层正在遍历的集合，
+     * 服务器崩在 ReferenceOpenHashSet 上（生人 0c6abc0）。不就绪就不读，按没在攀爬报。
+     */
+    private static boolean climbing(ServerPlayer player) {
+        return player.level().hasChunkAt(player.blockPosition()) && player.onClimbable();
     }
 
     static ItemStack boots(ServerPlayer player) {
