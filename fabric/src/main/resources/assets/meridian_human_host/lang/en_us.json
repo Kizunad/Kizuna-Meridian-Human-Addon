@@ -18,5 +18,6 @@
   "commands.meridian_human_host.body.realm.one_way": "%s is %s: a realm can only rise one step from Wandering Qi; the human body only reaches True Qi and cannot go back",
   "commands.meridian_human_host.body.realm.unknown": "Unknown realm: %s. Use wandering_qi or true_qi",
   "commands.meridian_human_host.body.realm.name.wandering_qi": "Wandering Qi",
-  "commands.meridian_human_host.body.realm.name.true_qi": "True Qi"
+  "commands.meridian_human_host.body.realm.name.true_qi": "True Qi",
+  "meridian_human_host.sleep.rested": "Slept well. You feel rested."
 }

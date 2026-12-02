@@ -18,5 +18,6 @@
   "commands.meridian_human_host.body.realm.one_way": "%s 现在是%s：境界只能由游炁往上突破一层，人体目前只到真炁，退不回去",
   "commands.meridian_human_host.body.realm.unknown": "没有这个境界：%s。可选 wandering_qi（游炁）、true_qi（真炁）",
   "commands.meridian_human_host.body.realm.name.wandering_qi": "游炁",
-  "commands.meridian_human_host.body.realm.name.true_qi": "真炁"
+  "commands.meridian_human_host.body.realm.name.true_qi": "真炁",
+  "meridian_human_host.sleep.rested": "睡了一觉，精神回来了"
 }

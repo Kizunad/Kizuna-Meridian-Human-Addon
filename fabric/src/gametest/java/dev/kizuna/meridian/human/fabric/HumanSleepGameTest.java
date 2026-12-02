@@ -1,0 +1,274 @@
+package dev.kizuna.meridian.human.fabric;
+
+import dev.kizuna.meridian.protocol.BodyProtobuf;
+import dev.kizuna.meridian.protocol.HealthHostProtobuf;
+import dev.kizuna.meridian.protocol.pb.ActivityMessages.ActivityEffort;
+import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
+import dev.kizuna.meridian.protocol.pb.BodyMessages;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
+import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathAction;
+import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathControl;
+import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringRequest;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.BodyCommand;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
+import java.lang.reflect.Field;
+import java.util.UUID;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodData;
+import net.minecraft.world.level.GameType;
+
+/**
+ * 睡觉恢复。测试玩家不走原版逐 tick 的玩家更新（没有真实连接驱动），所以由测试自己躺下、记睡足、起床：
+ * 躺下用原版 {@code startSleeping}，「睡足」把原版睡眠计数拨到 100，起床用原版 {@code stopSleepInBed}，
+ * 和原版跳过夜晚时叫醒所有人是同一个入口。宿主照常在服务 tick 末尾看到这些状态变化。
+ */
+public final class HumanSleepGameTest {
+    private static final int TIMEOUT = 200;
+    private static final long MILLIS_PER_TICK = 50;
+    private static final int SLEEP_DURATION = 100;
+    /** 躺着比站着多等两轮额外恢复（每 20 tick 一轮）。 */
+    private static final int BED_TICKS = 41;
+    private static final String DESTROYED_PART = "left_lower_leg";
+    private static final String HURT_PART = "right_lower_leg";
+    private static final double HURT_DAMAGE = 12;
+    private static final double HEAL_RATIO = 0.5;
+    private static final double EPSILON = 1e-9;
+    private static final double BRAIN_WATTS = 20;
+    private static final double BRAIN_SECONDS = 20;
+    private static final double ATTENTION_WATTS = 50;
+    private static final double ATTENTION_SECONDS = 4;
+    private static final int FULL_FOOD = 20;
+    private static final float SATURATION = 5;
+    /** 睡满回血每 1 HP 扣 3 exhaustion、4 exhaustion 折 1 点；回 9 HP 扣 6.75 点：饱和度 5 扣光，饱食度扣 2。 */
+    private static final int FOOD_AFTER_HEAL = 18;
+    private static final int FOOD_TICKS = 10;
+    private static final int BED_HEALING_SPEED = 4;
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void fullSleepClearsFatigueAndHealsLivingParts(GameTestHelper context) {
+        // 脑和精力打到低位、一条小腿打断、另一条打掉一半，睡满一觉起床。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        fixture.player.setGameMode(GameType.SURVIVAL);
+        tire(context, fixture);
+        damage(context, fixture, DESTROYED_PART, partMax(fixture, DESTROYED_PART));
+        damage(context, fixture, HURT_PART, HURT_DAMAGE);
+        double hurt = partHp(fixture, HURT_PART);
+        double expected = Math.min(partMax(fixture, HURT_PART), hurt + partMax(fixture, HURT_PART) * HEAL_RATIO);
+        context.assertTrue(partHp(fixture, DESTROYED_PART) == 0, "小腿没打断");
+        fixture.player.getFoodData().setFoodLevel(FULL_FOOD);
+        fixture.player.getFoodData().setSaturation(SATURATION);
+        sleep(context, fixture, true, () -> {
+            try (fixture) {
+                var body = message(fixture);
+                for (var state : body.getTissueStatesList()) {
+                    context.assertTrue(state.getFatigue() == 0, "睡满后组织 " + state.getId() + " 还有疲劳 " + state.getFatigue());
+                }
+                for (var state : body.getOrganStatesList()) {
+                    context.assertTrue(state.getFatigueJoules() == 0,
+                            "睡满后器官 " + state.getId() + " 还有疲劳 " + state.getFatigueJoules());
+                }
+                context.assertTrue(partHp(fixture, DESTROYED_PART) == 0, "HP 归零的部位被睡觉回了血");
+                double healed = partHp(fixture, HURT_PART);
+                context.assertTrue(Math.abs(healed - expected) < EPSILON,
+                        "受伤部位睡后 HP " + healed + "，应为 " + expected + "（睡前 " + hurt + "）");
+                var food = fixture.player.getFoodData();
+                context.assertTrue(food.getSaturationLevel() == 0 && food.getFoodLevel() == FOOD_AFTER_HEAL,
+                        "回血扣饱食度不对：饱食度 " + food.getFoodLevel() + "，饱和度 " + food.getSaturationLevel());
+                context.assertTrue(restedMessages(fixture) == 1, "睡醒提示不是一条：" + restedMessages(fixture));
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void lyingInBedRecoversFasterButShortNapIsNotFullSleep(GameTestHelper context) {
+        // 两人同样累，一人躺床上一人站着；躺的恢复更快。没睡足就起床不算睡满：疲劳不清零、没有提示。
+        var lying = new HumanTechniqueTestPlayer(context);
+        var standing = new HumanTechniqueTestPlayer(context);
+        tire(context, lying);
+        tire(context, standing);
+        lying.player.startSleeping(lying.player.blockPosition());
+        context.runAfterDelay(BED_TICKS, () -> {
+            long now = now(context);
+            lying.body().settle(now);
+            standing.body().settle(now);
+            double lyingBrain = brain(lying);
+            double standingBrain = brain(standing);
+            double lyingAttention = tissue(lying, "attention_network");
+            double standingAttention = tissue(standing, "attention_network");
+            standing.close();
+            context.assertTrue(lyingBrain < standingBrain - EPSILON,
+                    "躺着的脑疲劳 " + lyingBrain + " 不比站着的 " + standingBrain + " 低");
+            context.assertTrue(lyingAttention < standingAttention - EPSILON,
+                    "躺着的精力疲劳 " + lyingAttention + " 不比站着的 " + standingAttention + " 低");
+            lying.player.stopSleepInBed(false /* wakeImmediately */, true /* updateLevelForSleepingPlayers */);
+            context.runAfterDelay(1, () -> {
+                try (lying) {
+                    context.assertTrue(brain(lying) > 0, "没睡足就起床却清了脑疲劳");
+                    context.assertTrue(restedMessages(lying) == 0, "没睡足却给了睡醒提示");
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void lyingInBedSpeedsUpNaturalHealing(GameTestHelper context) {
+        // 原版饱食度回血计时（饱食度 20、饱和度 0 时满 80 回一次）：同样受伤、同样走 10 次饱食度 tick，
+        // 躺着的计时走到 40，站着的走到 10。回多少、扣多少照原版或 Vanilla-Healing，这里只看计时快慢。
+        try (var lying = new HumanTechniqueTestPlayer(context); var standing = new HumanTechniqueTestPlayer(context)) {
+            for (var fixture : java.util.List.of(lying, standing)) {
+                fixture.player.setGameMode(GameType.SURVIVAL);
+                damage(context, fixture, HURT_PART, HURT_DAMAGE);
+                // 原版生命只是身体的投影：装了 Vanilla-Healing 时 setHealth 会按身体 HP 比例重算，没装时就是这个值，都算受伤。
+                fixture.player.setHealth(fixture.player.getMaxHealth() / 2);
+                context.assertTrue(fixture.player.isHurt(), "打伤部位后原版生命不算受伤");
+                fixture.player.getFoodData().setFoodLevel(FULL_FOOD);
+                fixture.player.getFoodData().setSaturation(0);
+            }
+            lying.player.startSleeping(lying.player.blockPosition());
+            for (int tick = 0; tick < FOOD_TICKS; tick++) {
+                lying.player.getFoodData().tick(lying.player);
+                standing.player.getFoodData().tick(standing.player);
+            }
+            int lyingTimer = regenerationTimer(lying.player);
+            int standingTimer = regenerationTimer(standing.player);
+            context.assertTrue(standingTimer == FOOD_TICKS, "站着的回血计时 " + standingTimer + "，应为 " + FOOD_TICKS);
+            context.assertTrue(lyingTimer == FOOD_TICKS * BED_HEALING_SPEED,
+                    "躺着的回血计时 " + lyingTimer + "，应为 " + FOOD_TICKS * BED_HEALING_SPEED);
+        }
+        context.succeed();
+    }
+
+    private static int regenerationTimer(Player player) {
+        try {
+            Field timer = FoodData.class.getDeclaredField("tickTimer");
+            timer.setAccessible(true);
+            return timer.getInt(player.getFoodData());
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("读不到原版回血计时", failure);
+        }
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void goingToBedInterruptsBreathing(GameTestHelper context) {
+        // 定下的规矩：躺下等于关掉修炼场景，吐纳结束；睡满的结果与之前在不在修炼无关。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        var control = BreathControl.newBuilder().setAction(BreathAction.BEGIN_BREATHING)
+                .setAutomatic(true /* automatic */).setSequence(1).build();
+        var request = GatheringRequest.newBuilder().setProtocolVersion(1).setRequestId(UUID.randomUUID().toString())
+                .setBodyId(fixture.player.getStringUUID()).setBreath(control).build();
+        var response = fixture.body().gather(now(context), request);
+        context.assertTrue(response.hasView() && fixture.body().breathingActive(), "吐纳没开起来：" + response);
+        sleep(context, fixture, true, () -> {
+            try (fixture) {
+                context.assertTrue(!fixture.body().breathingActive(), "睡了一觉吐纳还在继续");
+                var body = message(fixture);
+                for (var state : body.getTissueStatesList()) {
+                    context.assertTrue(state.getFatigue() == 0, "修炼中去睡，睡满后组织 " + state.getId() + " 仍有疲劳");
+                }
+                context.assertTrue(restedMessages(fixture) == 1, "修炼中去睡，睡满没有提示");
+            }
+            context.succeed();
+        });
+    }
+
+    /** 躺下，等宿主看到；按需记睡足；起床，等宿主结算完再往下。 */
+    private static void sleep(GameTestHelper context, HumanTechniqueTestPlayer fixture, boolean full, Runnable next) {
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            if (full) {
+                setSleepCounter(fixture.player, SLEEP_DURATION);
+            }
+            context.assertTrue(fixture.player.isSleepingLongEnough() == full, "睡足状态没拨对");
+            context.runAfterDelay(1, () -> {
+                fixture.player.stopSleepInBed(false /* wakeImmediately */, true /* updateLevelForSleepingPlayers */);
+                context.runAfterDelay(1, next);
+            });
+        });
+    }
+
+    private static void setSleepCounter(Player player, int ticks) {
+        try {
+            Field counter = Player.class.getDeclaredField("sleepCounter");
+            counter.setAccessible(true);
+            counter.setInt(player, ticks);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("拨不了原版睡眠计数", failure);
+        }
+    }
+
+    private static void tire(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
+        // 走可信活动记一笔脑和精力（注意组织）做功，与修炼扣耐力同一条事务。
+        var body = fixture.body();
+        body.settle(now(context));
+        body.applyInheritance(BodyActivity.newBuilder()
+                .addEfforts(ActivityEffort.newBuilder().setOrganId("brain").setWatts(BRAIN_WATTS).setSeconds(BRAIN_SECONDS))
+                .addEfforts(ActivityEffort.newBuilder().setTissueId("attention_network")
+                        .setWatts(ATTENTION_WATTS).setSeconds(ATTENTION_SECONDS))
+                .build());
+        context.assertTrue(brain(fixture) > 0 && tissue(fixture, "attention_network") > 0, "没打出疲劳");
+    }
+
+    private static void damage(GameTestHelper context, HumanTechniqueTestPlayer fixture, String part, double hp) {
+        // 可信健康协议提交精确损伤，CUSTOM 不另分到组织。
+        var body = BodyProtobuf.toMessage(fixture.body().snapshot());
+        var damage = DamageBody.newBuilder().setSourceId("human_test:sleep").setDamageType("human_test:sleep")
+                .setKind(DamageKind.CUSTOM).setHit(HealthTarget.newBuilder().setPartId(part)).setDamageHp(hp).build();
+        var command = BodyCommand.newBuilder().setBodyId(body.getId()).setExpectedRevision(body.getRevision())
+                .setDamageBody(damage).build();
+        String id = UUID.randomUUID().toString();
+        var effect = RequestEnvelope.newBuilder().setProtocolVersion(1).setRequestId(id).setBodyCommand(command).build();
+        var request = HealthHostRequest.newBuilder().setProtocolVersion(1).setRequestId(id)
+                .setSubjectId(fixture.player.getStringUUID()).setEffect(effect).build();
+        var response = HealthHostProtobuf.decodeResponse(new HumanHealthHost().exchange(
+                HealthHostProtobuf.encodeRequest(request)));
+        context.assertTrue(response.hasBody(), "损伤提交失败：" + response);
+    }
+
+    private static long restedMessages(HumanTechniqueTestPlayer fixture) {
+        return fixture.connection.packets().stream()
+                .filter(ClientboundSystemChatPacket.class::isInstance)
+                .map(ClientboundSystemChatPacket.class::cast)
+                .filter(ClientboundSystemChatPacket::overlay)
+                .filter(packet -> packet.content().getContents() instanceof TranslatableContents contents
+                        && contents.getKey().equals(HumanLang.SLEEP_RESTED))
+                .count();
+    }
+
+    private static BodyMessages.BodySnapshot message(HumanTechniqueTestPlayer fixture) {
+        return BodyProtobuf.toMessage(fixture.body().snapshot());
+    }
+
+    private static double brain(HumanTechniqueTestPlayer fixture) {
+        return message(fixture).getOrganStatesList().stream().filter(state -> state.getId().equals("brain"))
+                .findFirst().orElseThrow().getFatigueJoules();
+    }
+
+    private static double tissue(HumanTechniqueTestPlayer fixture, String id) {
+        return message(fixture).getTissueStatesList().stream().filter(state -> state.getId().equals(id))
+                .findFirst().orElseThrow().getFatigue();
+    }
+
+    private static double partHp(HumanTechniqueTestPlayer fixture, String id) {
+        return message(fixture).getPartStatesList().stream().filter(state -> state.getId().equals(id))
+                .findFirst().orElseThrow().getHp();
+    }
+
+    private static double partMax(HumanTechniqueTestPlayer fixture, String id) {
+        return message(fixture).getStructure().getPartsList().stream().filter(part -> part.getId().equals(id))
+                .findFirst().orElseThrow().getMaxHp();
+    }
+
+    private static long now(GameTestHelper context) {
+        return context.getLevel().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
+    }
+}

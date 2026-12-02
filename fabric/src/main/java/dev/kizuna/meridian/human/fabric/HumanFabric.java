@@ -14,6 +14,7 @@ import dev.kizuna.meridian.human.server.HumanBreathingRules;
 import dev.kizuna.meridian.human.server.HumanCultivationRules;
 import dev.kizuna.meridian.human.server.HumanDamageRules;
 import dev.kizuna.meridian.human.server.HumanAgingRules;
+import dev.kizuna.meridian.human.server.HumanSleepRules;
 import dev.kizuna.meridian.human.server.HumanErrors;
 import dev.kizuna.meridian.human.server.HumanRevival;
 import dev.kizuna.meridian.human.protocol.HumanProgressionProtocol;
@@ -96,6 +97,7 @@ public final class HumanFabric implements ModInitializer {
     private static final int BODY_VIEW_INTERVAL_TICKS = 5;
     private final Map<UUID, Integer> gatheringPackets = new HashMap<>();
     private final Map<UUID, HumanMovementObserver> observers = new HashMap<>();
+    private final HumanSleep sleep = new HumanSleep();
     private final Map<UUID, Long> sentRevisions = new HashMap<>();
     private final Map<UUID, Integer> bodyViewTicks = new HashMap<>();
     private final Map<UUID, OpeningRules> openingRules = new HashMap<>();
@@ -118,6 +120,7 @@ public final class HumanFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> HumanDamage.configure(damageConfig));
         HumanAgingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanAgingRules.FILE_NAME));
+        HumanSleepRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanSleepRules.FILE_NAME));
         // 吐纳配方随人体内容包一次建成，份额要在任何身体宿主载入内容之前读好。
         HumanBreathingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanBreathingRules.FILE_NAME));
@@ -751,6 +754,7 @@ public final class HumanFabric implements ModInitializer {
             }
         }
         observers.remove(playerId);
+        sleep.forget(playerId);
         refreshBodyView(playerId);
         sentStructures.remove(playerId);
         receipts.forget(playerId);
@@ -838,6 +842,7 @@ public final class HumanFabric implements ModInitializer {
                 }
                 HumanPlayerBody.Motion motion = observer.sample(player);
                 boolean changed = body.observe(millis, motion, observer.moved());
+                changed |= sleep.tick(player, body, millis, server.getTickCount());
                 HumanTempo.update(player, body.snapshot(), millis);
                 HumanTechniqueHost.recoverIfDead(player);
                 if (changed || breathingChanged) {
