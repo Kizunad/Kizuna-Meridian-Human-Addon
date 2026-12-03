@@ -77,6 +77,17 @@ public class HumanTechniqueAnimationsTest {
     }
 
     @Test
+    public void longWeaponClipsFollowTheFrozenSpearHand() {
+        // 长兵族（戳、扫、挑、回身刺）按 changbing_ 前缀分主副手，矛法书的副手出招播 _off。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String move : List.of("chuo", "sao", "tiao", "huishen")) {
+            String clip = "changbing_" + move;
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
     public void yunxiClipsFollowTheFrozenSwordHand() {
         // 四式在同一方向下只由施放快照选择出剑侧。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
