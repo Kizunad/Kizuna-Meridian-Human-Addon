@@ -9,6 +9,7 @@ import dev.kizuna.meridian.environment.EnvironmentConfigLoader;
 import dev.kizuna.meridian.environment.EnvironmentQiRules;
 import dev.kizuna.meridian.environment.TerrainQiGenerator;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.DrawResult;
+import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.ForgetDrawResult;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.ForgetReleaseResult;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.RegionDraw;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.RegionRelease;
@@ -77,7 +78,7 @@ final class HumanWorldState {
     private static final int UNSAVED_TICK = -1;
     /** 装置每次取用记成从受理时刻起的一秒区间。 */
     private static final long DRAW_INTERVAL_MILLIS = 1_000;
-    /** 取用去重保留两个供给窗口；装置重试必须在这之内。 */
+    /** 取用去重保留两个供给窗口；装置重试必须在这之内。取走（keep）不按时间过期，等持有方 forget_draw。 */
     private static final long DRAW_RETENTION_MILLIS = 2 * WINDOW_MILLIS;
     /**
      * 只有取用要存时，距上次保存至少隔这么多 tick（5 秒）才写盘。装置每秒都取，整份保存不能跟着每秒一次；
@@ -92,6 +93,7 @@ final class HumanWorldState {
     private final Set<String> unsavedForgetIds = new HashSet<>();
     private final Map<String, DrawRecord> drawIds = new LinkedHashMap<>();
     private final Set<String> persistedDrawIds = new HashSet<>();
+    private final Set<String> unsavedForgetDrawIds = new HashSet<>();
     private final DurableStateFile.DirectorySync directorySync;
     private MinecraftServer server;
     private int lastSaveTick = UNSAVED_TICK;
@@ -125,7 +127,7 @@ final class HumanWorldState {
                               List<EnvironmentQiSource> sources, SavedHandoffs handoffs) { }
     /** 一份快照写进文件后能确认的东西：截于第几次变化、哪些受理、遗忘和取用记录。 */
     private record Covered(long changes, Set<String> releaseIds, Set<String> forgetIds,
-                           Map<String, DrawRecord> draws) { }
+                           Map<String, DrawRecord> draws, Set<String> forgetDrawIds) { }
     /** 写盘线程交回主线程的结果；failure 为空表示已原子替换进正式文件。 */
     private record Written(Covered covered, Exception failure) { }
 
@@ -555,6 +557,27 @@ final class HumanWorldState {
                 .build();
     }
 
+    ForgetDrawResult forgetDraw(String drawId) {
+        // 只删取走的记录：持有方已把结果持久记进身体、删了原请求才调用。取用的记录照旧按时间过期，不接受遗忘。
+        if (drawId.isBlank()) {
+            throw HumanErrors.hostRejected(FailureCode.INVALID_REQUEST);
+        }
+        collectWrites();
+        DrawRecord record = drawIds.get(drawId);
+        if (record != null && !record.request().getKeep()) {
+            throw HumanErrors.hostRejected(FailureCode.INVALID_REQUEST);
+        }
+        if (record != null) {
+            drawIds.remove(drawId);
+            persistedDrawIds.remove(drawId);
+            unsavedForgetDrawIds.add(drawId);
+            setDirty();
+        }
+        return ForgetDrawResult.newBuilder()
+                .setPersisted(!unsavedForgetDrawIds.contains(drawId))
+                .build();
+    }
+
     DrawResult draw(RegionDraw request, ServerLevel world, long millis) {
         // 去重先比完整原请求；首次受理才真正取，取到的量当场进默认账户并排队在下个窗口放回原区域。
         time(millis);
@@ -562,6 +585,9 @@ final class HumanWorldState {
         collectWrites();
         String drawId = request.getDrawId();
         var position = request.getPosition();
+        if (unsavedForgetDrawIds.contains(drawId)) {
+            throw HumanErrors.hostRejected(FailureCode.REQUEST_ID_CONFLICT);
+        }
         if (!position.getDimensionId().equals(world.dimension().identifier().toString())) {
             throw HumanErrors.hostRejected(FailureCode.INVALID_REQUEST);
         }
@@ -580,7 +606,7 @@ final class HumanWorldState {
         String sourceId = ensureRegion(world, new ChunkPos(chunkX, chunkZ), millis);
         var result = DrawResult.newBuilder().setDrawnQi(BodyProtobuf.toInventory(QiInventory.empty()));
         if (sourceId != null) {
-            QiInventory drawn = drawFromRegion(sourceId, request.getAmount(), millis);
+            QiInventory drawn = drawFromRegion(sourceId, request.getAmount(), request.getKeep(), millis);
             result.setSourceId(sourceId).setDrawnQi(BodyProtobuf.toInventory(drawn));
         }
 
@@ -591,7 +617,7 @@ final class HumanWorldState {
         return accepted;
     }
 
-    private QiInventory drawFromRegion(String sourceId, double wantedQi, long millis) {
+    private QiInventory drawFromRegion(String sourceId, double wantedQi, boolean keep, long millis) {
         // 先结清到期窗口，保证区间落在当前窗口内；窗口剩不到一秒就截到窗尾。
         renewEnvironment(millis);
         EnvironmentQiSource source = store.environmentSource(sourceId).orElseThrow();
@@ -609,7 +635,12 @@ final class HumanWorldState {
             return drawn;
         }
 
-        // Framework 扣区域、占速率、把取出量放进默认账户；这里登记下个窗口放回同一区域。
+        // 取走：Framework 只扣区域、占速率，元交给店外持有方，不进默认账户，也不登记放回。
+        if (keep) {
+            store.takeEnvironmentSource(sourceId, source.getRevision(), from, until, drawn);
+            return drawn;
+        }
+        // 取用：Framework 扣区域、占速率、把取出量放进默认账户；这里登记下个窗口放回同一区域。
         store.drawEnvironmentSource(sourceId, source.getRevision(), from, until, drawn);
         queueDefaultRelease(sourceId, drawn);
         return drawn;
@@ -673,7 +704,8 @@ final class HumanWorldState {
         }
         collectWrites();
         throwEncodeFailure();
-        if (!persistedReleaseIds.containsAll(releaseIds.keySet()) || !unsavedForgetIds.isEmpty() || drawsDue()) {
+        if (!persistedReleaseIds.containsAll(releaseIds.keySet()) || !unsavedForgetIds.isEmpty()
+                || !unsavedForgetDrawIds.isEmpty() || drawsDue()) {
             startWrite(file);
         }
     }
@@ -756,7 +788,7 @@ final class HumanWorldState {
         // 截取同一版身体、回执和世界库存，沿现有顺序写盘和确认。
         SavedState saved = capture();
         var covered = new Covered(changes, Set.copyOf(releaseIds.keySet()), Set.copyOf(unsavedForgetIds),
-                Map.copyOf(drawIds));
+                Map.copyOf(drawIds), Set.copyOf(unsavedForgetDrawIds));
         var result = CompletableFuture.supplyAsync(() -> write(file, saved, covered), WRITER);
         writing = result.thenAccept(written::add);
         return result;
@@ -802,6 +834,7 @@ final class HumanWorldState {
         persistedReleaseIds.clear();
         persistedReleaseIds.addAll(covered.releaseIds());
         unsavedForgetIds.removeAll(covered.forgetIds());
+        unsavedForgetDrawIds.removeAll(covered.forgetDrawIds());
         // 取用 ID 过期后可以重新受理：文件里那条和现在这条是同一笔取用，才算已写盘。
         persistedDrawIds.clear();
         covered.draws().forEach((drawId, record) -> {
@@ -866,7 +899,9 @@ final class HumanWorldState {
             setDirty();
         }
         // 取用去重只保留两个窗口；取到的量另在放回队列里，清理记录不影响放回。
-        boolean expired = drawIds.values().removeIf(record -> millis - record.millis() >= DRAW_RETENTION_MILLIS);
+        // 取走的记录不过期：持有方可能隔很久（区块卸载再加载、崩服读回）才用原 ID 重发，忘了就会再扣一次区域。
+        boolean expired = drawIds.values().removeIf(record -> !record.request().getKeep()
+                && millis - record.millis() >= DRAW_RETENTION_MILLIS);
         if (expired) {
             persistedDrawIds.retainAll(drawIds.keySet());
             setDirty();

@@ -523,6 +523,9 @@ public final class HumanFabric implements ModInitializer {
         if (request.hasForgetRelease()) {
             return response.setForgotten(state.forgetRelease(request.getForgetRelease())).build().toByteArray();
         }
+        if (request.hasForgetDraw()) {
+            return response.setForgottenDraw(state.forgetDraw(request.getForgetDraw())).build().toByteArray();
+        }
         if (request.hasDraw()) {
             // 装置取用和释放一样先确认维度真实存在，再交给世界状态去重和扣账。
             var draw = request.getDraw();
