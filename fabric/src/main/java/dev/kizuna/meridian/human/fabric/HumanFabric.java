@@ -20,7 +20,6 @@ import dev.kizuna.meridian.human.server.HumanRevival;
 import dev.kizuna.meridian.human.protocol.HumanProgressionProtocol;
 import dev.kizuna.meridian.human.protocol.ProgressionStore;
 import dev.kizuna.meridian.progression.pb.ProgressionMessages.PlayerProgress;
-import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.GatheringProtobuf;
 import dev.kizuna.meridian.protocol.HealthHostProtobuf;
 import dev.kizuna.meridian.protocol.ActivityHostProtobuf;
@@ -31,6 +30,7 @@ import dev.kizuna.meridian.protocol.pb.BodyMessages.BodyStructure;
 import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringRequest;
 import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringResponse;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
+import dev.kizuna.meridian.server.BodyHealthHost;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostResponse;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.DebugQi;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
@@ -160,7 +160,24 @@ public final class HumanFabric implements ModInitializer {
                 useWhileCasting(world, player, hand, hit.getBlockPos()));
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) ->
                 useWhileCasting(world, player, hand, null));
-        HumanHealthHost.bind(this::health);
+        HumanHealthHost.bind(new BodyHealthHost() {
+            @Override
+            public byte[] exchange(byte[] payload) {
+                return health(payload);
+            }
+
+            @Override
+            public java.util.Optional<dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot> committed(
+                    String subjectId) {
+                return healthCommitted(subjectId);
+            }
+
+            @Override
+            public java.util.Optional<dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot> inspect(
+                    String subjectId) {
+                return healthInspect(subjectId);
+            }
+        });
         HumanActivityHost.bind(this::activity);
         HumanDebugHost.bind(this::debugQi);
         HumanEnvironmentHost.bind(this::environment);
@@ -575,20 +592,19 @@ public final class HumanFabric implements ModInitializer {
         // 活动与健康查询共用路由、暂停判断和主线程约束，不创建替代身体。
         DefinitionId source = new DefinitionId(callerId);
         var request = ActivityHostProtobuf.decodeRequest(payload);
-        var inspect = HealthHostRequest.newBuilder()
-                .setProtocolVersion(MeridianProtocol.VERSION)
-                .setRequestId(request.getRequestId())
-                .setSubjectId(request.getSubjectId())
-                .setInspect(true /* inspect */)
-                .build();
-        var inspected = HealthHostProtobuf.decodeResponse(health(HealthHostProtobuf.encodeRequest(inspect)));
-        if (!inspected.hasBody()) {
-            return HealthHostProtobuf.encodeResponse(inspected);
-        }
         var response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(MeridianProtocol.VERSION)
                 .setRequestId(request.getRequestId());
-        if (!request.getActivity().getBodyCommand().getBodyId().equals(inspected.getBody().getId())) {
+        java.util.Optional<dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot> inspected;
+        try {
+            inspected = healthInspect(request.getSubjectId());
+        } catch (BodyHealthHost.Rejected rejected) {
+            return healthFailure(response, rejected.code());
+        }
+        if (inspected.isEmpty()) {
+            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
+        }
+        if (!request.getActivity().getBodyCommand().getBodyId().equals(inspected.get().getId())) {
             return healthFailure(response, FailureCode.ACCESS_DENIED);
         }
         UUID subjectId = UUID.fromString(request.getSubjectId());
@@ -600,45 +616,99 @@ public final class HumanFabric implements ModInitializer {
                 return healthFailure(response, result.getFailure().getCode());
             }
             HumanTechniqueHost.recoverIfDead(player);
-            return HealthHostProtobuf.encodeResponse(response.setBody(BodyProtobuf.toMessage(body.snapshot())).build());
+            return HealthHostProtobuf.encodeResponse(response.setBody(body.techniqueMessage()).build());
         } finally {
             state.setDirty();
         }
     }
 
+    private record HealthSubject(ServerPlayer player, HumanPlayerBody body) {
+    }
+
+    private HealthSubject healthSubject(String subjectId) {
+        // 此进程内接口只供可信附属使用；实际玩家仍须在线并由当前宿主唯一管理。null 是未绑定，拒绝抛带码异常。
+        if (activeServer == null) {
+            return null;
+        }
+        if (!activeServer.isSameThread()) {
+            throw new BodyHealthHost.Rejected(FailureCode.ACCESS_DENIED);
+        }
+        UUID playerId;
+        try {
+            playerId = UUID.fromString(subjectId);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+        ServerPlayer player = activeServer.getPlayerList().getPlayer(playerId);
+        if (player == null) {
+            return null;
+        }
+        if (failed.contains(playerId)) {
+            throw new BodyHealthHost.Rejected(FailureCode.BODY_PAUSED);
+        }
+        if (state == null) {
+            throw new BodyHealthHost.Rejected(FailureCode.INTERNAL_ERROR);
+        }
+        HumanPlayerBody body = state.find(playerId);
+        if (body == null) {
+            return null;
+        }
+        return new HealthSubject(player, body);
+    }
+
+    private java.util.Optional<dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot> healthCommitted(
+            String subjectId) {
+        // 已提交的身体：不结清、不标脏；版本没变时给同一份消息。
+        HealthSubject subject = healthSubject(subjectId);
+        if (subject == null) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(subject.body().techniqueMessage());
+    }
+
+    private java.util.Optional<dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot> healthInspect(
+            String subjectId) {
+        // 结清到当前世界时钟再给身体；消息按版本缓存，不每次整份重转。
+        HealthSubject subject = healthSubject(subjectId);
+        if (subject == null) {
+            return java.util.Optional.empty();
+        }
+        HumanPlayerBody body = subject.body();
+        try {
+            body.settle(millis(activeServer));
+            HumanTechniqueHost.recoverIfDead(subject.player());
+            return java.util.Optional.of(body.techniqueMessage());
+        } catch (RuntimeException failure) {
+            fail(subject.player(), failure);
+            throw new BodyHealthHost.Rejected(FailureCode.INTERNAL_ERROR);
+        } finally {
+            // 时间结算也可能产生持久化变化。
+            state.setDirty();
+        }
+    }
+
     private byte[] health(byte[] payload) {
-        // 此进程内接口只供可信附属使用；实际玩家仍须在线并由当前宿主唯一管理。
+        // 旧字节入口：查询走 healthInspect 再编码；做功和健康效果仍在这里。
         var request = HealthHostProtobuf.decodeRequest(payload);
         var response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(1)
                 .setRequestId(request.getRequestId());
-        if (activeServer == null) {
-            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
-        }
-        if (!activeServer.isSameThread()) {
-            return healthFailure(response, FailureCode.ACCESS_DENIED);
-        }
-        UUID subjectId;
+        HealthSubject subject;
         try {
-            subjectId = UUID.fromString(request.getSubjectId());
-        } catch (IllegalArgumentException invalid) {
+            if (request.hasInspect()) {
+                return healthInspect(request.getSubjectId())
+                        .map(body -> HealthHostProtobuf.encodeResponse(response.setBody(body).build()))
+                        .orElseGet(() -> HealthHostProtobuf.encodeResponse(
+                                response.setUnbound(true /* unbound */).build()));
+            }
+            subject = healthSubject(request.getSubjectId());
+        } catch (BodyHealthHost.Rejected rejected) {
+            return healthFailure(response, rejected.code());
+        }
+        if (subject == null) {
             return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
         }
-        ServerPlayer player = activeServer.getPlayerList().getPlayer(subjectId);
-        if (player == null) {
-            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
-        }
-        if (failed.contains(subjectId)) {
-            return healthFailure(response, FailureCode.BODY_PAUSED);
-        }
-        if (state == null) {
-            return healthFailure(response, FailureCode.INTERNAL_ERROR);
-        }
-        HumanPlayerBody body = state.find(subjectId);
-        if (body == null) {
-            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
-        }
-        return applyHealthOperation(request, response, body, player);
+        return applyHealthOperation(request, response, subject.body(), subject.player());
     }
 
     private byte[] applyHealthOperation(HealthHostRequest request, HealthHostResponse.Builder response,
@@ -650,21 +720,17 @@ public final class HumanFabric implements ModInitializer {
         } else {
             operation = request.getEffect();
         }
-        if (!request.hasInspect() && !operation.getBodyCommand().getBodyId().equals(body.snapshot().id().value())) {
+        if (!operation.getBodyCommand().getBodyId().equals(body.snapshot().id().value())) {
             return healthFailure(response, FailureCode.ACCESS_DENIED);
         }
         try {
             long nowMillis = millis(activeServer);
-            if (request.hasInspect()) {
-                body.settle(nowMillis);
-            } else {
-                var result = submitHealthOperation(request, response, body, player, nowMillis);
-                if (result.hasFailure()) {
-                    return healthFailure(response, result.getFailure().getCode());
-                }
+            var result = submitHealthOperation(request, response, body, player, nowMillis);
+            if (result.hasFailure()) {
+                return healthFailure(response, result.getFailure().getCode());
             }
             HumanTechniqueHost.recoverIfDead(player);
-            return HealthHostProtobuf.encodeResponse(response.setBody(BodyProtobuf.toMessage(body.snapshot())).build());
+            return HealthHostProtobuf.encodeResponse(response.setBody(body.techniqueMessage()).build());
         } catch (RuntimeException failure) {
             fail(player, failure);
             return healthFailure(response, FailureCode.INTERNAL_ERROR);
