@@ -37,6 +37,9 @@ public final class HumanTechniqueAnimations {
             "meridian_story:changbing_",
             "meridian_door_breaker:door_breaker_",
             "meridian_wayfarer:wayfarer_",
+            "meridian_story:dao_",
+            "meridian_story:chui_",
+            "meridian_story:wj_",
             "meridian_piglin_sword:piglin_sword_");
 
     public static String resolve(String presentationId, Direction direction, CastHand selectedHand) {

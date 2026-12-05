@@ -68,7 +68,7 @@ public class HumanTechniqueAnimationsTest {
 
     @Test
     public void taijiClipsFollowTheFrozenSwordHand() {
-        // 《苇间剑谱》的剪辑按 taiji_ 前缀分主副手，和云溪同一条规则。
+        // 太极剑谱的剪辑按 taiji_ 前缀分主副手，和云溪同一条规则。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
         for (String clip : List.of("taiji_huangfeng_rudong", "taiji_fenghuang_zhanchi", "taiji_fengsao_meihua")) {
             assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
@@ -82,6 +82,42 @@ public class HumanTechniqueAnimationsTest {
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
         for (String move : List.of("chuo", "sao", "tiao", "huishen")) {
             String clip = "changbing_" + move;
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
+    public void bladeClipsFollowTheFrozenSaberHand() {
+        // 刀族（重脊、游踪、定锋三部 15 式，orch 12-04）按 dao_ 前缀分主副手，刀书的副手出招播 _off。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String move : List.of("xiepi", "houliao", "yexia", "dingpi", "tiedi", "chantou", "pumo", "cebai",
+                "tuodao", "puliao", "fenliao", "xuansao", "titiao", "fanpi", "beiliao")) {
+            String clip = "dao_" + move;
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
+    public void hammerClipsFollowTheFrozenHammerHand() {
+        // 锤族（崩岳锤 6 式，orch 12-04）按 chui_ 前缀分主副手；内功族 inner_ 不持物、整段镜像，不进这张表。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String move : List.of("duanchui", "gouyan", "bengdi", "hengzhuang", "puzhuang", "xuanzhen")) {
+            String clip = "chui_" + move;
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+        assertEquals("inner_quxi", HumanTechniqueAnimations.resolve("meridian_story:inner_quxi", direction, CastHand.OFF));
+    }
+
+    @Test
+    public void weijianClipsFollowTheFrozenSwordHand() {
+        // 《苇间剑谱》十七式换成自己的剑族剪辑（orch 12-04），按 wj_ 前缀分主副手，副手出招播 _off。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String move : List.of("chuanwei", "yuebo", "dianshui", "tanwei", "cigen", "pengjian", "fenwei", "juanye",
+                "tieshui", "huifeng", "baiwei", "chuansuo", "hengzhou", "jiaolang", "chougao", "huishen", "raozhuang")) {
+            String clip = "wj_" + move;
             assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
             assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
         }
