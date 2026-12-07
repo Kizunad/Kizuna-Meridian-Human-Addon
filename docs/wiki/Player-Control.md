@@ -9,8 +9,11 @@ Human 定义并实现 `meridian_player_control_host`，定义决策入口 `merid
 START 建立会话并关闭已有容器、停止用物品；同一 START 重试只确认身份，UPDATE 只能换目标或缩短期限。
 END、死亡、断线和到期清会话；同进程结束不保存到玩家存档。
 
-每个 END_SERVER_TICK，Human 从唯一身体读取已结算快照、已学功法、双手物品和服务端附近实体，
-以 caller `meridian_human:control` 向决策入口发送 `ControlRequest`。请求包含严格递增序号与当前 tick。
+Human 在 END_SERVER_TICK 按决策间隔向决策入口发送 `ControlRequest`（caller `meridian_human:control`）：
+从唯一身体读取已结算快照、已学功法、双手物品和服务端附近实体，请求包含严格递增序号与当前 tick。
+决策间隔就是上一条意图的有效期：期内的 tick 不读身体、不扫实体，只重放上一条意图——
+换上新序号、当前 tick 和同样长的有效期，去掉功法（功法只在决策 tick 代发一次），照常校验、下发并执行走向、视角和攻击；
+会话被 UPDATE 改过（换目标或缩短期限）就立即重新决策。
 `ControlIntent` 必须回显会话/序号/tick，期限为当前 tick 后 1–4 tick，移动分量在 [-1, 1]，视角为有限值，
 俯仰在 [-90, 90]；攻击目标只能是本次会话目标。返回载荷上限 4096 字节。
 

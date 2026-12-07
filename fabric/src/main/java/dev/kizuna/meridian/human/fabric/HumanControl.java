@@ -192,7 +192,7 @@ public final class HumanControl implements PlayerControlHost {
     }
 
     private static void tick(MinecraftServer currentServer) {
-        // 每 tick 重读身体和持物，先校验意图再发送或执行，不缓存权威快照。
+        // 决策 tick 重读身体和持物，期内重放上一次意图；都先校验再发送或执行，不缓存权威快照。
         long tick = currentServer.overworld().getGameTime();
         for (UUID id : List.copyOf(active.keySet())) {
             ServerPlayer player = currentServer.getPlayerList().getPlayer(id);
@@ -208,7 +208,16 @@ public final class HumanControl implements PlayerControlHost {
     }
 
     private static void drive(ServerPlayer player, Active value, long tick) {
+        // 决策按驱动器给的有效期发：期内只重放上一次意图，不读身体、不扫实体；会话一改就重新决策。
         // 同一请求的序号只前进一次，受控期间原版受击与魅惑定身仍有优先级。
+        if (value.decision != null && value.decided == value.session && tick < value.decision.getValidUntilTick()) {
+            ControlIntent intent = replay(value, tick);
+            validate(value.session, intent.getSequence(), tick, intent);
+            if (send(player, intent) && !HumanStaggerLock.isLocked(player.getUUID())) {
+                execute(player, value, intent);
+            }
+            return;
+        }
         ControlRequest request = request(player, value, tick);
         try {
             byte[] payload = driver.exchange(PlayerControlDriver.CALLER, request.toByteArray());
@@ -216,16 +225,31 @@ public final class HumanControl implements PlayerControlHost {
                 throw new IllegalStateException(HumanErrors.CONTROL_INTENT_TOO_LARGE);
             }
             ControlIntent intent = ControlIntent.parseFrom(payload);
-            validate(request, intent);
+            validate(request.getSession(), request.getSequence(), tick, intent);
+            value.decision = intent;
+            value.decided = value.session;
+            value.bodyId = request.getBody().getId();
             if (!send(player, intent)) {
                 return;
             }
             if (!HumanStaggerLock.isLocked(player.getUUID())) {
-                execute(player, request, intent);
+                execute(player, value, intent);
             }
         } catch (InvalidProtocolBufferException invalid) {
             throw new IllegalStateException(HumanErrors.INVALID_CONTROL_INTENT_PROTOCOL, invalid);
         }
+    }
+
+    private static ControlIntent replay(Active value, long tick) {
+        // 沿用走向、视角和攻击目标，换成本 tick 的序号与同样长的有效期；功法只在决策 tick 代发一次。
+        ControlIntent decision = value.decision;
+        long lifetime = decision.getValidUntilTick() - decision.getServerTick();
+        return decision.toBuilder()
+                .setSequence(++value.sequence)
+                .setServerTick(tick)
+                .setValidUntilTick(tick + lifetime)
+                .clearTechnique()
+                .build();
     }
 
     private static ControlRequest request(ServerPlayer player, Active value, long tick) {
@@ -273,17 +297,15 @@ public final class HumanControl implements PlayerControlHost {
                 .build();
     }
 
-    private static void validate(ControlRequest request, ControlIntent intent) {
+    private static void validate(ControlSession session, long sequence, long tick, ControlIntent intent) {
         // 意图必须对应此 tick；失效、乱序、非有限移动和越界视角均拒绝。
-        long tick = request.getServerTick();
-        var session = request.getSession();
         long validUntil = intent.getValidUntilTick();
         float pitch = intent.getPitch();
         float forward = intent.getForward();
         float sideways = intent.getSideways();
         String attackId = intent.getAttackUuid();
         if (!intent.getSessionId().equals(session.getSessionId())
-                || intent.getSequence() != request.getSequence() || intent.getServerTick() != tick
+                || intent.getSequence() != sequence || intent.getServerTick() != tick
                 || validUntil <= tick || validUntil > tick + INTENT_TTL_TICKS
                 || intent.getEnded() || !Float.isFinite(intent.getYaw()) || !Float.isFinite(pitch)
                 || Math.abs(pitch) > MAX_PITCH
@@ -296,7 +318,7 @@ public final class HumanControl implements PlayerControlHost {
         }
     }
 
-    private static void execute(ServerPlayer player, ControlRequest input, ControlIntent intent) {
+    private static void execute(ServerPlayer player, Active value, ControlIntent intent) {
         // 攻击和功法只由服务器执行，有限作用域让原版攻击回调通行。
         player.setYRot(intent.getYaw());
         player.setXRot(intent.getPitch());
@@ -305,7 +327,7 @@ public final class HumanControl implements PlayerControlHost {
         delegatePlayer = playerId;
         try {
             if (intent.hasTechnique()) {
-                cast(player, input, intent);
+                cast(player, value, intent);
             } else if (!attackId.isEmpty() && !HumanTechniqueHost.isCasting(playerId)) {
                 var target = player.level().getEntity(UUID.fromString(attackId));
                 if (target instanceof LivingEntity living && living.isAlive() && player.hasLineOfSight(living)
@@ -320,13 +342,13 @@ public final class HumanControl implements PlayerControlHost {
         }
     }
 
-    private static void cast(ServerPlayer player, ControlRequest input, ControlIntent intent) {
+    private static void cast(ServerPlayer player, Active value, ControlIntent intent) {
         // 代发仍检查已学、持物、绑定、费用、冷却和僵直，不给 NPC 脑特殊免费通道。
         var request = CastRequest.newBuilder()
-                .setBodyId(input.getBody().getId())
+                .setBodyId(value.bodyId)
                 .setCastId(UUID.randomUUID().toString())
                 .setTechnique(intent.getTechnique())
-                .setTargetId(input.getSession().getOpponentUuid())
+                .setTargetId(value.decided.getOpponentUuid())
                 .build();
         delegated = request;
         TechniqueFabric.service().cast(player.getUUID(), request);
@@ -363,9 +385,12 @@ public final class HumanControl implements PlayerControlHost {
         private final ControlSession started;
         private ControlSession session;
         private long sequence;
+        private ControlIntent decision;
+        private ControlSession decided;
+        private String bodyId;
 
         private Active(ControlSession session) {
-            // 会话只持有控制身份与单调序号，不保存身体副本。
+            // 会话只持有控制身份、单调序号和上一次决策（含身体 ID），不保存身体副本。
             this.session = session;
             this.started = session;
         }
