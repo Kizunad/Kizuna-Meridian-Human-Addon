@@ -43,5 +43,12 @@
   "meridian_tag.human.meridian_fire": "Fire Meridians",
   "meridian_tag.human.meridian_earth": "Earth Meridians",
   "meridian_tag.human.meridian_metal": "Metal Meridians",
-  "meridian_tag.human.meridian_water": "Water Meridians"
+  "meridian_tag.human.meridian_water": "Water Meridians",
+  "item.meridian_human_host.whetstone": "〔待 Gemini〕Whetstone",
+  "item.meridian_human_host.whetstone.description": "〔待 Gemini〕Hold in the off hand with an edged weapon in the main hand and keep right-click pressed to restore some durability. Each sharpening restores less, until the edge cannot take any more.",
+  "guide.meridian_human_host.whetstone.title": "〔待 Gemini〕Whetstone",
+  "guide.meridian_human_host.whetstone.how_to": "〔待 Gemini〕Three iron ingots in a row make a whetstone. Hold it in the off hand with a damaged sword or axe in the main hand and keep right-click pressed; a full stroke uses up one whetstone.",
+  "tooltip.meridian_human_host.sharpened.light": "〔待 Gemini〕The edge has been honed",
+  "tooltip.meridian_human_host.sharpened.thin": "〔待 Gemini〕The edge is wearing thin",
+  "tooltip.meridian_human_host.sharpened.worn": "〔待 Gemini〕The edge is too thin to hone any further"
 }

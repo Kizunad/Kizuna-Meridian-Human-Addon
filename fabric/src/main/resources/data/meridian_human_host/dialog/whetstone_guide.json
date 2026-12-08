@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:notice",
+  "title": {
+    "translate": "guide.meridian_human_host.whetstone.title"
+  },
+  "body": [
+    {
+      "type": "minecraft:plain_message",
+      "contents": {
+        "translate": "guide.meridian_human_host.whetstone.how_to"
+      }
+    },
+    {
+      "type": "minecraft:item",
+      "item": {
+        "id": "meridian_human_host:whetstone",
+        "components": {
+          "minecraft:item_model": "meridian_human_host:guide/whetstone"
+        }
+      },
+      "description": {
+        "contents": {
+          "translate": "item.meridian_human_host.whetstone",
+          "extra": [
+            {
+              "text": "  "
+            },
+            {
+              "translate": "item.meridian_human_host.whetstone.description"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

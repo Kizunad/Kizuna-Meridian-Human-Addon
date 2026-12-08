@@ -43,5 +43,12 @@
   "meridian_tag.human.meridian_fire": "火行经脉",
   "meridian_tag.human.meridian_earth": "土行经脉",
   "meridian_tag.human.meridian_metal": "金行经脉",
-  "meridian_tag.human.meridian_water": "水行经脉"
+  "meridian_tag.human.meridian_water": "水行经脉",
+  "item.meridian_human_host.whetstone": "磨石",
+  "item.meridian_human_host.whetstone.description": "〔待 Gemini〕副手拿着，主手拿带刃的兵器，按住右键打磨，补回一些耐久。同一件兵器越磨补得越少，磨到最后就磨不动了。",
+  "guide.meridian_human_host.whetstone.title": "〔待 Gemini〕磨石",
+  "guide.meridian_human_host.whetstone.how_to": "〔待 Gemini〕三块铁锭横排一行合成磨石。副手拿磨石、主手拿受损的刀剑或斧，按住右键打磨，读满用掉一块磨石。",
+  "tooltip.meridian_human_host.sharpened.light": "〔待 Gemini〕刃口磨过",
+  "tooltip.meridian_human_host.sharpened.thin": "〔待 Gemini〕刃已磨薄了些",
+  "tooltip.meridian_human_host.sharpened.worn": "〔待 Gemini〕刃已磨得太薄，磨石再也吃不上劲"
 }

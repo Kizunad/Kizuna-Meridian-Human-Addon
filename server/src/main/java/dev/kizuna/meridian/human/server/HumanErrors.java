@@ -14,6 +14,7 @@ public final class HumanErrors {
     public static final String CONTROL_CHANNEL_MISSING = "缺少 Human 客户端控制通道";
     public static final String INVALID_REVIVAL = "人体复活寿元费用数据缺失或无效";
     public static final String INVALID_SLEEP_RULES = "人体睡觉恢复配置缺失或无效";
+    public static final String INVALID_WHETSTONE_RULES = "磨石配置缺失或无效";
     public static final String REVIVAL_MESSAGE = "大难不死，元气大伤，折损%s寿元";
     public static final String INVALID_TECHNIQUE_OPERATION = "功法宿主操作无效";
     public static final String TECHNIQUE_HOST_FAILED = "功法宿主请求处理失败";

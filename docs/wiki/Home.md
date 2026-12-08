@@ -25,6 +25,7 @@
 - [玩家受控模式](Player-Control.md)
 - [射击宿主与原版箭](Projectiles.md)
 - [人体模型与空间位置](Presentation.md)
+- [磨石](Whetstone.md)
 
 ## 接下来的边界
 
