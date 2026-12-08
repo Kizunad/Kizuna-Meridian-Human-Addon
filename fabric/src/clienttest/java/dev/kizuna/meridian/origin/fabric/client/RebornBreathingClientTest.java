@@ -5,6 +5,7 @@ import dev.kizuna.inventoryui.client.InventoryUiClient;
 import dev.kizuna.inventoryui.client.status.StatusIcons;
 import dev.kizuna.inventoryui.client.status.StatusLayout;
 import dev.kizuna.inventoryui.status.StatusArrangement.Single;
+import dev.kizuna.inventoryui.workspace.UiVersion;
 import dev.kizuna.meridian.human.client.HumanProgressionClient;
 import dev.kizuna.meridian.technique.fabric.TechniqueCodex;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
@@ -88,6 +89,19 @@ public final class RebornBreathingClientTest implements FabricClientGameTest {
     private static void choose(ClientGameTestContext context, TestSingleplayerContext world) {
         // 如果首次三张里没有重生，只重抽未定的候选；确定出身始终经玩家卡片
         // 发送选择包。
+        // 这一段操作的是旧版出身界面的卡片，而玩家缺省用新版（签筒）：先切到旧版，定下以后切回来，
+        // 后面的吐纳窗口照旧走玩家缺省的那一版。
+        UiVersion usual = context.computeOnClient(client -> {
+            var runtime = InventoryUiClient.runtime();
+            UiVersion before = runtime.uiVersion();
+            runtime.uiVersion(UiVersion.CLASSIC);
+            if (client.gui.screen() != null && !(client.gui.screen() instanceof OriginScreen)) {
+                // 切之前候选已经按新版弹出来了：合上它，让服务端把同一批候选再发一遍，这回开的是旧版。
+                client.gui.setScreen(null);
+                client.player.connection.sendCommand("meridian body origin");
+            }
+            return before;
+        });
         for (int attempt = 0; attempt < OFFER_LIMIT; attempt++) {
             context.waitFor(client -> client.gui.screen() instanceof OriginScreen);
             boolean offered = context.computeOnClient(client -> {
@@ -105,7 +119,10 @@ public final class RebornBreathingClientTest implements FabricClientGameTest {
                 });
                 context.waitTicks(SETTLE_TICKS);
                 context.takeScreenshot(TestScreenshotOptions.of("reborn-origin-card").disableCounterPrefix());
-                context.runOnClient(client -> ((OriginScreen) client.gui.screen()).settle());
+                context.runOnClient(client -> {
+                    ((OriginScreen) client.gui.screen()).settle();
+                    InventoryUiClient.runtime().uiVersion(usual);
+                });
                 return;
             }
             context.setScreen(() -> null);
