@@ -55,4 +55,40 @@ public final class HumanSleepRulesTest {
         assertThrows(IllegalArgumentException.class, () -> HumanSleepRules.parse(valid.replace("= 4\n", "= 2.5\n")));
         assertThrows(IllegalArgumentException.class, () -> HumanSleepRules.parse("part_heal_ratio = 0.5\n"));
     }
+
+    @Test
+    public void slowHealRaisesZeroedPartsTissuesAndOrgansByFivePercent() {
+        // 归零部位回上限 5%，活着的部位不在慢愈里回；组织、器官低于上限的回 5%，不超过缺口。
+        var doses = RULES.slowHeal(
+                List.of(new HumanSleepRules.Part("broken", 0, 20), new HumanSleepRules.Part("hurt", 6, 20)),
+                List.of(new HumanSleepRules.Part("liver", 10, 20), new HumanSleepRules.Part("eye", 9.5, 10),
+                        new HumanSleepRules.Part("heart", 20, 20)));
+        assertEquals(List.of(1.0, 0.0, 1.0, 0.5, 0.0), doses);
+    }
+
+    @Test
+    public void oldConfigWithoutSlowHealKeysStillLoads() {
+        // 玩家已有的老配置文件没有这两项：照默认 5% 算，不拒绝启动。
+        var old = HumanSleepRules.parse("""
+                fatigue_remaining_ratio = 0.0
+                part_heal_ratio = 0.5
+                heal_exhaustion_per_hp = 3.0
+                heal_minimum_food = 7
+                bed_recovery_speed = 4.0
+                bed_natural_healing_speed = 4
+                """);
+        assertEquals(List.of(1.0), old.slowHeal(List.of(new HumanSleepRules.Part("broken", 0, 20)), List.of()));
+        var off = HumanSleepRules.parse("""
+                fatigue_remaining_ratio = 0.0
+                part_heal_ratio = 0.5
+                heal_exhaustion_per_hp = 3.0
+                heal_minimum_food = 7
+                bed_recovery_speed = 4.0
+                bed_natural_healing_speed = 4
+                zeroed_part_sleep_ratio = 0.0
+                tissue_organ_sleep_ratio = 0.0
+                """);
+        assertEquals(List.of(0.0, 0.0), off.slowHeal(List.of(new HumanSleepRules.Part("broken", 0, 20)),
+                List.of(new HumanSleepRules.Part("liver", 10, 20))));
+    }
 }

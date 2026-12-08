@@ -26,6 +26,7 @@
       "dev.kizuna.meridian.human.fabric.HumanInnerVisionGameTest",
       "dev.kizuna.meridian.human.fabric.HumanRevivalGameTest",
       "dev.kizuna.meridian.human.fabric.HumanHintsGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanRevivalWeaknessGameTest",
       "dev.kizuna.meridian.human.fabric.HumanBreathingSessionGameTest",
       "dev.kizuna.meridian.human.fabric.HumanBreathingPracticeGameTest",
       "dev.kizuna.meridian.human.fabric.HumanMeridianGameTest",

@@ -10,6 +10,7 @@ import dev.kizuna.meridian.technique.server.TechniqueCastEndReason;
 import dev.kizuna.meridian.technique.server.TechniqueCastEnded;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueState;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -89,6 +90,19 @@ final class HumanBreathingPractice {
                         HumanTechniqueHost.bodyChanged(event.entityUuid());
                     }
                 });
+    }
+
+    static final String EXHAUSTED = "message.meridian_human_host.practice.exhausted";
+
+    /** 真元用光、身体自己收了功：动作栏说一句是哪门功、为什么停（走查 D9）。 */
+    static void exhausted(ServerPlayer player, String technique) {
+        var definition = TechniqueFabric.service().registry().findLatest(technique);
+        String fallback = definition.map(value -> value.getPresentation().getDisplayName())
+                .filter(name -> !name.isEmpty()).orElse(technique);
+        var name = Component.translatableWithFallback(
+                "technique." + technique.replace(':', '.').replace('/', '.'), fallback);
+        player.sendOverlayMessage(Component.translatable(EXHAUSTED,
+                Component.literal("《").append(name).append("》")));
     }
 
     static void end(ServerPlayer player) {

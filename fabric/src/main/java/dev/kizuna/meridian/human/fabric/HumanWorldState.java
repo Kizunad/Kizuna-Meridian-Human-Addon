@@ -412,6 +412,7 @@ final class HumanWorldState {
         // 重生会替换实体；释放回调和行走负荷都必须先于新实体的任何身体命令重新绑定。
         HumanPlayerBody body = players.get(player.getUUID());
         body.bindPracticeEnd(() -> TechniqueBreathingStatuses.clear(player));
+        body.bindPracticeExhausted(technique -> HumanBreathingPractice.exhausted(player, technique));
         body.bindMovementLoad(() -> HumanMovementLoads.multiplier(player));
         body.bindReleaseSink(qi -> {
             // 回调读取实时玩家位置，不保留登录时或旧窗口的区域。

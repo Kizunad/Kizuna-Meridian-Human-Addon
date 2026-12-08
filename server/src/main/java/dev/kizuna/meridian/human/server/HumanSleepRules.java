@@ -18,9 +18,14 @@ public final class HumanSleepRules {
     private final int healMinimumFood;
     private final double bedRecoverySpeed;
     private final int bedNaturalHealingSpeed;
+    private final double zeroedPartRatio;
+    private final double tissueOrganRatio;
+    /** 老版本写出的配置文件没有这两项时用的值：每睡满一觉回上限的 5%（用户 12-04 定）。 */
+    static final double DEFAULT_SLOW_HEAL_RATIO = 0.05;
 
     private HumanSleepRules(double fatigueRemainingRatio, double partHealRatio, double healExhaustionPerHp,
-                            int healMinimumFood, double bedRecoverySpeed, int bedNaturalHealingSpeed) {
+                            int healMinimumFood, double bedRecoverySpeed, int bedNaturalHealingSpeed,
+                            double zeroedPartRatio, double tissueOrganRatio) {
         // 启动时固定，单次结算不会读到半更新的配置。
         this.fatigueRemainingRatio = fatigueRemainingRatio;
         this.partHealRatio = partHealRatio;
@@ -28,6 +33,8 @@ public final class HumanSleepRules {
         this.healMinimumFood = healMinimumFood;
         this.bedRecoverySpeed = bedRecoverySpeed;
         this.bedNaturalHealingSpeed = bedNaturalHealingSpeed;
+        this.zeroedPartRatio = zeroedPartRatio;
+        this.tissueOrganRatio = tissueOrganRatio;
     }
 
     public static HumanSleepRules defaults() {
@@ -55,7 +62,15 @@ public final class HumanSleepRules {
         if (minimumFood != Math.rint(minimumFood) || bedHealing != Math.rint(bedHealing)) {
             throw HumanErrors.invalid(HumanErrors.INVALID_SLEEP_RULES);
         }
-        return new HumanSleepRules(remaining, heal, exhaustion, (int) minimumFood, bedRecovery, (int) bedHealing);
+        // 这两项后加：玩家已有的配置文件不会自动补上，缺了用默认值，不拒绝启动。
+        double zeroed = optional(data.get("zeroed_part_sleep_ratio"), DEFAULT_SLOW_HEAL_RATIO);
+        double tissueOrgan = optional(data.get("tissue_organ_sleep_ratio"), DEFAULT_SLOW_HEAL_RATIO);
+        return new HumanSleepRules(remaining, heal, exhaustion, (int) minimumFood, bedRecovery, (int) bedHealing,
+                zeroed, tissueOrgan);
+    }
+
+    private static double optional(Object value, double fallback) {
+        return value == null ? fallback : number(value, 0, 1);
     }
 
     private static double number(Object value, double minimum, double maximum) {
@@ -109,6 +124,23 @@ public final class HumanSleepRules {
         final double factor = scale;
         List<Double> scaled = doses.stream().map(dose -> dose * factor).toList();
         return new HealPlan(scaled, wanted * scale * healExhaustionPerHp);
+    }
+
+    /**
+     * 睡满醒来的慢愈（不扣饱食度）：HP 归零的部位回上限的 {@code zeroed_part_sleep_ratio}；
+     * 组织、器官低于上限的回上限的 {@code tissue_organ_sleep_ratio}，不超过缺口。活着的部位不在这里回（见 {@link #heal}）。
+     * 设计文档里原本没有这条，代码注释写的是「归零的归医疗」；用户 12-04 定为「很慢地自愈，医疗只是加快」。
+     */
+    public List<Double> slowHeal(List<Part> parts, List<Part> tissuesAndOrgans) {
+        List<Double> doses = new ArrayList<>();
+        for (Part part : parts) {
+            doses.add(part.hp() <= 0 && part.maxHp() > 0 ? part.maxHp() * zeroedPartRatio : 0);
+        }
+        for (Part part : tissuesAndOrgans) {
+            double gap = part.maxHp() - Math.max(0, part.hp());
+            doses.add(gap > 0 ? Math.min(gap, part.maxHp() * tissueOrganRatio) : 0);
+        }
+        return doses;
     }
 
     public int bedNaturalHealingSpeed() {

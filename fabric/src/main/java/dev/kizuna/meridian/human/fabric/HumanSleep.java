@@ -164,7 +164,7 @@ final class HumanSleep {
 
     private static void heal(ServerPlayer player, HumanPlayerBody body, long millis,
                              BodyMessages.BodySnapshot snapshot, HumanSleepRules rules) {
-        // HP 归零的部位（断腿等）不回，那归医疗；其余按上限比例回，照原版自然回血的规矩扣饱食度。
+        // 活着的部位按上限比例回，照原版自然回血的规矩扣饱食度；HP 归零的部位和组织、器官另按慢愈比例回，不扣饱食度。
         Map<String, BodyMessages.PartDefinition> definitions = byId(snapshot.getStructure().getPartsList(),
                 BodyMessages.PartDefinition::getId);
         List<HumanSleepRules.Part> parts = new ArrayList<>();
@@ -184,6 +184,39 @@ final class HumanSleep {
                         .setTarget(HealthTarget.newBuilder().setPartId(parts.get(index).id()))
                         .setHp(hp).build());
             }
+        }
+        // 慢愈：归零部位、组织、器官（用户 12-04 定）。待接：医疗附属的「接骨中」部位要跳过，
+        // 等 opus-medical 的 HealingTreatments.suspended 合进主线后在这里接上。
+        List<HumanSleepRules.Part> inner = new ArrayList<>();
+        List<HealthTarget> innerTargets = new ArrayList<>();
+        Map<String, BodyMessages.TissueDefinition> tissues = byId(snapshot.getStructure().getTissuesList(),
+                BodyMessages.TissueDefinition::getId);
+        for (BodyMessages.TissueState state : snapshot.getTissueStatesList()) {
+            var definition = tissues.get(state.getId());
+            if (definition != null && state.hasHp() && definition.getMaxHp() > 0) {
+                inner.add(new HumanSleepRules.Part(state.getId(), state.getHp(), definition.getMaxHp()));
+                innerTargets.add(HealthTarget.newBuilder().setTissueId(state.getId()).build());
+            }
+        }
+        Map<String, BodyMessages.OrganDefinition> organs = byId(snapshot.getStructure().getOrgansList(),
+                BodyMessages.OrganDefinition::getId);
+        for (BodyMessages.OrganState state : snapshot.getOrganStatesList()) {
+            var definition = organs.get(state.getId());
+            if (definition != null && state.hasHp() && definition.getMaxHp() > 0) {
+                inner.add(new HumanSleepRules.Part(state.getId(), state.getHp(), definition.getMaxHp()));
+                innerTargets.add(HealthTarget.newBuilder().setOrganId(state.getId()).build());
+            }
+        }
+        var slow = rules.slowHeal(parts, inner);
+        for (int index = 0; index < slow.size(); index++) {
+            double hp = slow.get(index);
+            if (hp <= 0) {
+                continue;
+            }
+            var target = index < parts.size()
+                    ? HealthTarget.newBuilder().setPartId(parts.get(index).id()).build()
+                    : innerTargets.get(index - parts.size());
+            doses.add(Healing.newBuilder().setTarget(target).setHp(hp).build());
         }
         if (doses.isEmpty()) {
             return;

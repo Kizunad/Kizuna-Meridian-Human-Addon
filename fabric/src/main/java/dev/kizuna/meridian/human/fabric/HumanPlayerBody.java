@@ -128,6 +128,8 @@ final class HumanPlayerBody {
     private Consumer<QiInventory> releaseSink = released -> { /* 独立身体测试无需世界路由。 */ };
     private DoubleSupplier movementLoad = () -> HumanMovementLoads.UNLOADED;
     private Runnable practiceEnd = () -> { /* 独立身体没有原版实体图标。 */ };
+    /** 运功时真元用光、身体自己收了功：参数是那门功法的 ID；独立身体没有玩家可提示。 */
+    private java.util.function.Consumer<String> practiceExhausted = technique -> { };
     private final Set<String> breathingActions = new HashSet<>();
     private boolean debugAuthorized;
     private String trustedActivityCaller;
@@ -1108,6 +1110,11 @@ final class HumanPlayerBody {
         movementLoad = java.util.Objects.requireNonNull(load);
     }
 
+    void bindPracticeExhausted(java.util.function.Consumer<String> callback) {
+        // 同一玩家更换实体后，提示总是发给当前实体。
+        practiceExhausted = java.util.Objects.requireNonNull(callback);
+    }
+
     void bindPracticeEnd(Runnable callback) {
         // 同一玩家更换实体后，撤效总是落在当前实体上。
         practiceEnd = java.util.Objects.requireNonNull(callback);
@@ -1155,6 +1162,7 @@ final class HumanPlayerBody {
             abandonPractice();
             return;
         }
+        String technique = TechniqueBreathingPractice.active(body).map(state -> state.getTechniqueId()).orElse("");
         var plan = TechniqueBreathingPractice.settle(body, mode);
         if (plan.isEmpty()) {
             return;
@@ -1165,6 +1173,10 @@ final class HumanPlayerBody {
             practiceEnd.run();
             finishBreathingInterval(BreathingModifiers.read(body));
             publishGathering();
+            // 维持结算里收了功，只可能是真元付不起了；主动收势走 END，不提示（走查 D9）。
+            if (mode == Settlement.MAINTAIN) {
+                practiceExhausted.accept(technique);
+            }
         }
     }
 

@@ -8,6 +8,9 @@ import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.BodyCommand;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.DebugQi;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.DebugQiMode;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueBreathingStatuses;
@@ -19,6 +22,9 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -278,6 +284,7 @@ public final class HumanBreathingPracticeGameTest {
                     var stagger = new TechniqueService.Stagger(CONTROL_MILLIS, 0, TechniqueService.StaggerKind.HOLD);
                     service.stagger(uuid, stagger);
                     assertEnded(context, fixture);
+                    context.assertTrue(exhaustedNotices(fixture).isEmpty(), "被打断收功也说成了真元耗尽");
                     context.succeed();
                 }
             });
@@ -285,6 +292,49 @@ public final class HumanBreathingPracticeGameTest {
             fixture.close();
             throw failure;
         }
+    }
+
+    @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)
+    public void runningOutOfQiEndsPracticeAndSaysWhy(GameTestHelper context) {
+        // 运着功把真元抽干：身体在维持结算里自己收功，动作栏说一句是哪门功、为什么停（走查 D9）。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        try {
+            start(context, fixture);
+            context.runAfterDelay(AFTER_WARMUP, () -> {
+                var body = fixture.body();
+                context.assertTrue(TechniqueBreathingPractice.active(body.snapshot()).isPresent(), "未进入运功");
+                context.assertTrue(exhaustedNotices(fixture).isEmpty(), "还没耗尽就提示了");
+                var drain = DebugQi.newBuilder().setMode(DebugQiMode.SET_INVENTORY).setAmount(0).setDensity(.01).build();
+                context.assertTrue(body.debugQi(HumanTechniqueHost.nowMillis(), drain)
+                        == FailureCode.FAILURE_CODE_UNSPECIFIED, "抽不干真元");
+                context.runAfterDelay(2, () -> {
+                    try (fixture) {
+                        assertEnded(context, fixture);
+                        var notices = exhaustedNotices(fixture);
+                        context.assertTrue(notices.size() == 1, "真元耗尽收功的提示不是一条：" + notices.size());
+                        var name = notices.getFirst().getArgs()[0];
+                        context.assertTrue(name instanceof Component component
+                                        && component.getString().startsWith("《") && component.getString().endsWith("》"),
+                                "提示里没有带书名号的功法名：" + name);
+                        context.succeed();
+                    }
+                });
+            });
+        } catch (Throwable failure) {
+            fixture.close();
+            throw failure;
+        }
+    }
+
+    private static List<TranslatableContents> exhaustedNotices(HumanTechniqueTestPlayer fixture) {
+        // 只数动作栏里的这一句。
+        return fixture.connection.packets().stream()
+                .filter(packet -> packet instanceof ClientboundSystemChatPacket chat && chat.overlay())
+                .map(packet -> ((ClientboundSystemChatPacket) packet).content().getContents())
+                .filter(contents -> contents instanceof TranslatableContents translated
+                        && translated.getKey().equals(HumanBreathingPractice.EXHAUSTED))
+                .map(contents -> (TranslatableContents) contents)
+                .toList();
     }
 
     private static void start(GameTestHelper context, HumanTechniqueTestPlayer fixture) {

@@ -240,6 +240,8 @@ public final class HumanFabric implements ModInitializer {
             }
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> HumanTechniqueHost.unbind());
+        // 复活提示记上一句的玩家附件要在读档前登记。
+        HumanRevivalLines.LAST.identifier();
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> join(handler.player, server));
         // 功法库在默认阶段取消当前施放，Human 随后才结束自己的动作并撤销认领。
         ServerPlayConnectionEvents.DISCONNECT.addPhaseOrdering(Event.DEFAULT_PHASE, DISCONNECT_CLEANUP);
@@ -844,6 +846,8 @@ public final class HumanFabric implements ModInitializer {
             body.revive(millis(player.level().getServer()));
             state.setDirty();
             player.sendOverlayMessage(Component.literal(HumanRevival.message()));
+            // 聊天栏一句虚弱的身体感觉：现在挨一下就会死，先躲、先养（用户 12-04 定，死线不改）。
+            HumanRevivalLines.say(player);
             HumanHints.revived(player);
         } catch (RuntimeException failure) {
             fail(player, failure);

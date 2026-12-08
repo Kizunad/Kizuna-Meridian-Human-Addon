@@ -39,6 +39,9 @@ public final class HumanSleepGameTest {
     private static final String HURT_PART = "right_lower_leg";
     private static final double HURT_DAMAGE = 12;
     private static final double HEAL_RATIO = 0.5;
+    /** 归零部位、组织、器官睡满一觉回上限的这一比例，不扣饱食度（用户 12-04 定「很慢地自愈」）。 */
+    private static final double SLOW_HEAL_RATIO = 0.05;
+    private static final String HURT_ORGAN = "liver";
     private static final double EPSILON = 1e-9;
     private static final double BRAIN_WATTS = 20;
     private static final double BRAIN_SECONDS = 20;
@@ -59,6 +62,9 @@ public final class HumanSleepGameTest {
         tire(context, fixture);
         damage(context, fixture, DESTROYED_PART, partMax(fixture, DESTROYED_PART));
         damage(context, fixture, HURT_PART, HURT_DAMAGE);
+        double organMax = organMax(fixture, HURT_ORGAN);
+        damageOrgan(context, fixture, HURT_ORGAN, organMax / 2);
+        double organHurt = organHp(fixture, HURT_ORGAN);
         double hurt = partHp(fixture, HURT_PART);
         double expected = Math.min(partMax(fixture, HURT_PART), hurt + partMax(fixture, HURT_PART) * HEAL_RATIO);
         context.assertTrue(partHp(fixture, DESTROYED_PART) == 0, "小腿没打断");
@@ -74,7 +80,13 @@ public final class HumanSleepGameTest {
                     context.assertTrue(state.getFatigueJoules() == 0,
                             "睡满后器官 " + state.getId() + " 还有疲劳 " + state.getFatigueJoules());
                 }
-                context.assertTrue(partHp(fixture, DESTROYED_PART) == 0, "HP 归零的部位被睡觉回了血");
+                double destroyed = partHp(fixture, DESTROYED_PART);
+                double slow = partMax(fixture, DESTROYED_PART) * SLOW_HEAL_RATIO;
+                context.assertTrue(Math.abs(destroyed - slow) < EPSILON,
+                        "HP 归零的部位睡一觉应回上限的 5%（" + slow + "），实际 " + destroyed);
+                double organ = organHp(fixture, HURT_ORGAN);
+                context.assertTrue(Math.abs(organ - (organHurt + organMax * SLOW_HEAL_RATIO)) < EPSILON,
+                        "器官睡一觉应回上限的 5%：睡前 " + organHurt + "，睡后 " + organ);
                 double healed = partHp(fixture, HURT_PART);
                 context.assertTrue(Math.abs(healed - expected) < EPSILON,
                         "受伤部位睡后 HP " + healed + "，应为 " + expected + "（睡前 " + hurt + "）");
@@ -232,6 +244,33 @@ public final class HumanSleepGameTest {
         var response = HealthHostProtobuf.decodeResponse(new HumanHealthHost().exchange(
                 HealthHostProtobuf.encodeRequest(request)));
         context.assertTrue(response.hasBody(), "损伤提交失败：" + response);
+    }
+
+    private static void damageOrgan(GameTestHelper context, HumanTechniqueTestPlayer fixture, String organ,
+                                    double hp) {
+        // 同 damage，目标换成器官。
+        var body = BodyProtobuf.toMessage(fixture.body().snapshot());
+        var damage = DamageBody.newBuilder().setSourceId("human_test:sleep").setDamageType("human_test:sleep")
+                .setKind(DamageKind.CUSTOM).setHit(HealthTarget.newBuilder().setOrganId(organ)).setDamageHp(hp).build();
+        var command = BodyCommand.newBuilder().setBodyId(body.getId()).setExpectedRevision(body.getRevision())
+                .setDamageBody(damage).build();
+        String id = UUID.randomUUID().toString();
+        var effect = RequestEnvelope.newBuilder().setProtocolVersion(1).setRequestId(id).setBodyCommand(command).build();
+        var request = HealthHostRequest.newBuilder().setProtocolVersion(1).setRequestId(id)
+                .setSubjectId(fixture.player.getStringUUID()).setEffect(effect).build();
+        var response = HealthHostProtobuf.decodeResponse(new HumanHealthHost().exchange(
+                HealthHostProtobuf.encodeRequest(request)));
+        context.assertTrue(response.hasBody(), "器官损伤提交失败：" + response);
+    }
+
+    private static double organHp(HumanTechniqueTestPlayer fixture, String id) {
+        return message(fixture).getOrganStatesList().stream().filter(state -> state.getId().equals(id))
+                .findFirst().orElseThrow().getHp();
+    }
+
+    private static double organMax(HumanTechniqueTestPlayer fixture, String id) {
+        return message(fixture).getStructure().getOrgansList().stream().filter(organ -> organ.getId().equals(id))
+                .findFirst().orElseThrow().getMaxHp();
     }
 
     private static long restedMessages(HumanTechniqueTestPlayer fixture) {
