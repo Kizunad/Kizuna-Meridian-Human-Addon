@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.human.fabric;
 
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
@@ -116,7 +117,7 @@ final class HumanTechniqueEffects {
         // 移速修正不接管速度或跳跃，冲量仍通过原版跟踪器同步。
         EffectIntent effect = submission.effect();
         if (effect.hasStatusBenefit()) {
-            TechniqueStatusBenefits.apply(player, effect.getStatusBenefit());
+            TechniqueStatusBenefits.apply(player, effect.getStatusBenefit(), TechniqueAfflictions.bodyScale(effect));
         } else if (effect.hasImpulse()) {
             // 推步之前登记起点，敌方这一击落空时据此裁定有效闪避。
             TechniqueDodges.stepped(player, effect);

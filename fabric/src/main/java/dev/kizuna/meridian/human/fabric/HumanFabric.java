@@ -134,6 +134,7 @@ public final class HumanFabric implements ModInitializer {
         // 宿主生命周期独立于客户端窗口，关掉 UI 后玩家移动仍正常记入同一身体。
         HumanTechniqueEffects.initialize();
         HumanGuard.initialize();
+        HumanInjuryParts.initialize();
         HumanPracticeFacts.initialize();
         HumanControl.initialize();
         CultivationStateTrigger.register();

@@ -3,6 +3,7 @@ package dev.kizuna.meridian.human.fabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -67,6 +68,7 @@ public final class HumanLimbStrikes {
         DamageSource source = declaredDamageSource(strike.getDamageTypeId());
         double dose = dose(intent);
         actor.swing(swingHand(strike));
+        TechniqueAfflictions.backlash(actor, effect.getCastId(), strike.getCasterCost());
         playAttackSound();
         List<LivingEntity> candidates = candidates(effect, strike);
         TechniqueDodges.resolve(actor, effect, host::hittable, (target, origin) -> wouldHit(origin, strike),
@@ -146,6 +148,8 @@ public final class HumanLimbStrikes {
                     hit.dose(), facing(hit.strike())));
         }
         if (damaged) {
+            TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
+                    hit.strike().getTargetStatusesList(), hit.effect(), hit.dose()));
             TechniqueSounds.playAll(actor, target, hit.hitSounds());
             report(hit.effect(), target, StrikeOutcome.HIT);
             if (hit.strike().getDisarm()) {
