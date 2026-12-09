@@ -7,7 +7,9 @@ Human 定义并实现 `meridian_player_control_host`，定义决策入口 `merid
 宿主接收 caller `meridian_humanoid:control` 的 `ControlCommand`，上限 4096 字节。
 会话包含 UUID、玩家/施药者/当前目标 UUID、主世界 gameTime 起止 tick；空目标表示跟随。
 START 建立会话并关闭已有容器、停止用物品；同一 START 重试只确认身份，UPDATE 只能换目标或缩短期限。
-END、死亡、断线和到期清会话；同进程结束不保存到玩家存档。
+身体被宿主暂停或还没就绪的玩家，START、UPDATE 都返回 `accepted=false`。
+END、死亡、断线、到期和身体被暂停都清会话；同进程结束不保存到玩家存档。
+某一名受控玩家这一 tick 的读取或驱动出错，只记日志并结束他的会话，不打断服务器 tick。
 
 Human 在 END_SERVER_TICK 按决策间隔向决策入口发送 `ControlRequest`（caller `meridian_human:control`）：
 从唯一身体读取已结算快照、已学功法、双手物品和服务端附近实体，请求包含严格递增序号与当前 tick。
@@ -23,6 +25,8 @@ Human 用 Framework `ProtobufChannel` 的 `meridian_human:control` 只向这个�
 攻击与功法由服务端代发，沿原版攻击冷却、距离、视线及 Technique 的已学、绑定、费用、冷却与僵直检查。
 受控玩家的主动施放全部返回 `ACCESS_DENIED`；只有这一次同步代发的请求对象可通过准入。
 原版攻击、物品、容器、切栏、丢弃、放置、挖掘及创造背包包在服务端拒绝，已有挖掘也不能完成。
+移动仍由客户端报位置；服务端按最后一次发出的意图核对每个移动包的水平位移，偏离意图方向或反着走
+合计超过 0.3 格就拉回原处（还没发出意图时按站着不动）。挨打击退期间（`hurtTime` 大于 0）不核对。
 聊天与暂停菜单保留原版行为。
 
 客户端受控模式独立于战斗 UI。键盘移动、视角、跳和疾跑由意图映射；攻击不在客户端重复发送。

@@ -1,6 +1,11 @@
 package dev.kizuna.meridian.human.fabric;
 
+import com.google.protobuf.InvalidProtocolBufferException;
 import dev.kizuna.meridian.fabric.MeridianChannels;
+import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlCommand;
+import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlReply;
+import dev.kizuna.meridian.human.protocol.pb.ControlMessages.ControlSession;
+import dev.kizuna.meridian.human.server.PlayerControlHost;
 import dev.kizuna.meridian.protocol.HealthHostProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
@@ -18,7 +23,13 @@ import net.fabricmc.fabric.impl.networking.RegistrationPayload;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,6 +42,9 @@ public final class HumanMovementRecoveryGameTest {
     private static final long MILLIS_PER_TICK = 50;
     private static final long PAUSE_OBSERVATION_TICKS = 3;
     private static final long LOGIN_SETTLE_TICKS = 2;
+    private static final long CONTROL_TICKS = 100;
+    private static final long CATCH_UP_TICKS = 3;
+    private static final double SELF_STEP_BLOCKS = 3;
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void destroyedLegRejectsWalkingAndSprintingWithoutPausingBody(GameTestHelper context) {
@@ -89,6 +103,136 @@ public final class HumanMovementRecoveryGameTest {
             fixture.player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(unregister));
             context.runAfterDelay(PAUSE_OBSERVATION_TICKS, () -> verifyPausedAndReconnect(context, fixture));
         });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pausedPlayerCannotBeTakenUnderControl(GameTestHelper context) {
+        // 身体已被宿主暂停的玩家：魅惑发来的接管要拒绝，否则之后每 tick 去读这具身体，出错就打断服务器 tick。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        context.runAfterDelay(LOGIN_SETTLE_TICKS, () -> {
+            var unregister = new RegistrationPayload(RegistrationPayload.UNREGISTER,
+                    List.of(MeridianChannels.BODY_VIEW.type().id()));
+            fixture.player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(unregister));
+            context.runAfterDelay(PAUSE_OBSERVATION_TICKS, () -> {
+                try (fixture) {
+                    context.assertTrue(inspect(fixture).getFailure().getCode() == FailureCode.BODY_PAUSED,
+                            "撤掉必装通道后身体没有被暂停");
+                    long tick = context.getLevel().getServer().overworld().getGameTime();
+                    var session = ControlSession.newBuilder()
+                            .setSessionId(UUID.randomUUID().toString())
+                            .setPlayerUuid(fixture.player.getStringUUID())
+                            .setCasterUuid(UUID.randomUUID().toString())
+                            .setStartedTick(tick)
+                            .setEndsTick(tick + CONTROL_TICKS)
+                            .build();
+                    var host = new HumanControl();
+                    boolean accepted = control(host, ControlCommand.Action.START, session);
+                    if (accepted) {
+                        // 旧行为会收下；当 tick 就结束会话，免得下一 tick 打断整个测试服务器。
+                        control(host, ControlCommand.Action.END, session);
+                    }
+                    context.assertTrue(!accepted, "身体暂停的玩家仍被魅惑接管");
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void bodySavedAheadOfWorldClockStillJoins(GameTestHelper context) {
+        // 崩服后世界时间回到上次自动保存，身体存档却停在崩服那一刻；重登不能因此把身体暂停。
+        aheadOfWorldClock(context, (second, ahead) -> {
+            var response = inspect(second);
+            context.assertTrue(response.hasBody(), "身体存档晚于世界时间，重登被暂停：" + response.getFailure().getCode());
+            context.assertTrue(response.getBody().getSettledAt().getElapsedMillis() == ahead,
+                    "世界时间追上之前身体时钟不该倒退或往前跳");
+            second.close();
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void bodyAheadOfWorldClockAdvancesOnceWorldCatchesUp(GameTestHelper context) {
+        // 世界时间追上身体存档时刻以后，身体照常随世界时钟推进。
+        aheadOfWorldClock(context, (second, ahead) -> context.runAfterDelay(CATCH_UP_TICKS, () -> {
+            try (second) {
+                var response = inspect(second);
+                context.assertTrue(response.hasBody(), "身体被暂停：" + response.getFailure().getCode());
+                long settled = response.getBody().getSettledAt().getElapsedMillis();
+                long world = context.getLevel().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
+                context.assertTrue(settled > ahead && settled == world,
+                        "世界时间追上后身体没有照常推进：身体 " + settled + "，世界 " + world + "，存档 " + ahead);
+            }
+            context.succeed();
+        }));
+    }
+
+    /** 下线后把身体时钟拨到世界时间之后一个 tick（崩服时身体存档比世界时间新），同一 UUID 重登。 */
+    private static void aheadOfWorldClock(GameTestHelper context,
+                                          java.util.function.BiConsumer<HumanTechniqueTestPlayer, Long> then) {
+        var first = new HumanTechniqueTestPlayer(context);
+        UUID id = first.player.getUUID();
+        context.runAfterDelay(LOGIN_SETTLE_TICKS, () -> {
+            first.close();
+            long world = context.getLevel().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
+            long ahead = world + MILLIS_PER_TICK;
+            HumanTechniqueHost.state().find(id).settle(ahead);
+            then.accept(new HumanTechniqueTestPlayer(context, id), ahead);
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void controlledPlayerCannotWalkOnItsOwn(GameTestHelper context) {
+        // 原版移动由客户端报位置；受控期间改过的客户端不照意图走，服务端要拉回，不能任它挪出几格。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        context.runAfterDelay(LOGIN_SETTLE_TICKS, () -> {
+            try (fixture) {
+                acceptPendingTeleport(fixture);
+                long tick = context.getLevel().getServer().overworld().getGameTime();
+                var session = ControlSession.newBuilder()
+                        .setSessionId(UUID.randomUUID().toString())
+                        .setPlayerUuid(fixture.player.getStringUUID())
+                        .setCasterUuid(UUID.randomUUID().toString())
+                        .setStartedTick(tick)
+                        .setEndsTick(tick + CONTROL_TICKS)
+                        .build();
+                var host = new HumanControl();
+                context.assertTrue(control(host, ControlCommand.Action.START, session), "正常玩家没有被接管");
+                Vec3 before = fixture.player.position();
+                fixture.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(
+                        before.x + SELF_STEP_BLOCKS, before.y, before.z, false /* onGround */,
+                        false /* horizontalCollision */));
+                double moved = fixture.player.position().distanceTo(before);
+                control(host, ControlCommand.Action.END, session);
+                context.assertTrue(moved < SELF_STEP_BLOCKS / 2, "受控玩家自己走了 " + moved + " 格");
+            }
+            context.succeed();
+        });
+    }
+
+    private static void acceptPendingTeleport(HumanTechniqueTestPlayer fixture) {
+        // 登录时服务端发过一次定位，客户端确认之前原版不收位置包；替测试客户端回一次确认。
+        // 客户端报「已载入」之前原版同样不收位置包，一并替它报，免得没修时也因包被丢而误判通过。
+        fixture.player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+        try {
+            Field pending = ServerGamePacketListenerImpl.class.getDeclaredField("awaitingTeleport");
+            pending.setAccessible(true);
+            int id = pending.getInt(fixture.player.connection);
+            fixture.player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(id));
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("读不到原版待确认定位", failure);
+        }
+    }
+
+    private static boolean control(HumanControl host, ControlCommand.Action action, ControlSession session) {
+        // 走可信控制入口的字节协议，和 Humanoid 魅惑控制器一样。
+        var command = ControlCommand.newBuilder().setAction(action).setSession(session).setReason("test").build();
+        try {
+            return ControlReply.parseFrom(host.exchange(PlayerControlHost.CALLER, command.toByteArray()))
+                    .getAccepted();
+        } catch (InvalidProtocolBufferException invalid) {
+            throw new IllegalStateException(invalid);
+        }
     }
 
     private static void verifyPausedAndReconnect(GameTestHelper context, HumanTechniqueTestPlayer fixture) {

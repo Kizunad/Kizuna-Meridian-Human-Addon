@@ -98,7 +98,7 @@ public final class HumanFabric implements ModInitializer {
     private static final int BODY_VIEW_INTERVAL_TICKS = 5;
     private final Map<UUID, Integer> gatheringPackets = new HashMap<>();
     private final Map<UUID, HumanMovementObserver> observers = new HashMap<>();
-    private final HumanSleep sleep = new HumanSleep();
+    private final HumanSleep sleep = new HumanSleep(this::resetGathering);
     private final Map<UUID, Long> sentRevisions = new HashMap<>();
     private final Map<UUID, Integer> bodyViewTicks = new HashMap<>();
     private final Map<UUID, OpeningRules> openingRules = new HashMap<>();

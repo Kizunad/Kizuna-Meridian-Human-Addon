@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import net.minecraft.network.chat.Component;
@@ -30,7 +31,8 @@ import net.minecraft.world.food.FoodData;
  * <ul>
  *   <li>躺下那一刻按「关掉修炼场景」处理：结束吐纳和维持吐纳的功法、暂停开脉。睡着时不修炼，睡醒的结果与修炼无关。</li>
  *   <li>躺着期间每秒给未被动作占用的组织、器官额外卸一点疲劳，合起来是更短半衰期的指数恢复。</li>
- *   <li>从「睡足」状态起床（原版跳过夜晚，或在床上躺满睡足时长）算睡满一觉：疲劳清掉、还活着的部位回血、扣饱食度、动作条提示。</li>
+ *   <li>从「睡足」状态起床（原版跳过夜晚，或在床上躺满睡足时长）算睡满一觉：疲劳清掉、还活着的部位回血、扣饱食度、动作条提示。
+ *       同一夜只算一次。</li>
  * </ul>
  * 原版跳过夜晚只拨世界时钟，身体时间按主世界累计 tick 走，不跟着跳，所以要这里补上。改动都走 Framework 健康事务。
  */
@@ -40,14 +42,27 @@ final class HumanSleep {
     private static final double MILLIS_PER_SECOND = 1000;
     private static final int MAX_FATIGUE_DOSES = 32;
     private static final int MAX_HEAL_DOSES = 256;
+    /** 一夜从正午算到下一个正午：主世界时刻 6000 是正午，一天 24000。 */
+    private static final long NOON = 6000;
+    private static final long TICKS_PER_DAY = 24000;
     /** 在床上的玩家：上一 tick 是否已睡足，以及上次额外恢复结算到的身体时刻。 */
     private final Map<UUID, Bed> beds = new HashMap<>();
+    /** 每名玩家上一次睡满算到哪一夜；下线不清，免得重登再刷一次。 */
+    private final Map<UUID, Long> rested = new HashMap<>();
+    /** 起床时把躺下时关掉的修炼场景接回去，由宿主给。 */
+    private final Consumer<ServerPlayer> getUp;
+
+    HumanSleep(Consumer<ServerPlayer> getUp) {
+        this.getUp = getUp;
+    }
 
     private static final class Bed {
+        final long night;
         boolean sleptLongEnough;
         long recoveredMillis;
 
-        Bed(long millis) {
+        Bed(long night, long millis) {
+            this.night = night;
             recoveredMillis = millis;
         }
     }
@@ -58,7 +73,7 @@ final class HumanSleep {
         Bed bed = beds.get(id);
         if (player.isSleeping()) {
             if (bed == null) {
-                beds.put(id, new Bed(millis));
+                beds.put(id, new Bed(night(player), millis));
                 interruptCultivation(player, body, millis);
                 return true;
             }
@@ -72,11 +87,20 @@ final class HumanSleep {
             return false;
         }
         beds.remove(id);
-        if (!bed.sleptLongEnough) {
-            return false;
+        // 原版躺满 100 tick 就算睡足，起床再躺不用等；同一夜只有第一次睡满算数，反复小睡不再清疲劳、回血。
+        boolean counted = bed.sleptLongEnough && !Long.valueOf(bed.night).equals(rested.get(id));
+        if (counted) {
+            rested.put(id, bed.night);
+            wake(player, body, millis);
         }
-        wake(player, body, millis);
-        return true;
+        // 不管睡没睡满，起床都把修炼场景接回去，玩家可以照常开吐纳。
+        getUp.accept(player);
+        return counted;
+    }
+
+    private static long night(ServerPlayer player) {
+        // 按上床时主世界的时刻算是哪一夜：正午到下一个正午之间算同一夜，跳夜后的清晨仍属于刚过去的那一夜。
+        return Math.floorDiv(player.level().getOverworldClockTime() - NOON, TICKS_PER_DAY);
     }
 
     void forget(UUID playerId) {

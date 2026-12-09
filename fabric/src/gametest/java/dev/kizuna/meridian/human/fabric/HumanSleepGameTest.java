@@ -53,6 +53,8 @@ public final class HumanSleepGameTest {
     private static final int FOOD_AFTER_HEAL = 18;
     private static final int FOOD_TICKS = 10;
     private static final int BED_HEALING_SPEED = 4;
+    /** 时刻不变、往后拨一整天：下一夜。 */
+    private static final String NEXT_NIGHT = "time add 24000";
 
     @GameTest(maxTicks = TIMEOUT)
     public void fullSleepClearsFatigueAndHealsLivingParts(GameTestHelper context) {
@@ -96,6 +98,30 @@ public final class HumanSleepGameTest {
                 context.assertTrue(restedMessages(fixture) == 1, "睡醒提示不是一条：" + restedMessages(fixture));
             }
             context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void fullSleepCountsOncePerNight(GameTestHelper context) {
+        // 原版躺满 100 tick 就算睡足，起床再躺不用等：同一夜反复小睡只有第一次算睡满，下一夜照常。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        tire(context, fixture);
+        sleep(context, fixture, true, () -> {
+            context.assertTrue(brain(fixture) == 0 && restedMessages(fixture) == 1, "第一次睡满没有生效");
+            tire(context, fixture);
+            sleep(context, fixture, true, () -> {
+                context.assertTrue(brain(fixture) > 0, "同一夜第二次小睡又清了脑疲劳");
+                context.assertTrue(restedMessages(fixture) == 1, "同一夜第二次小睡又给了睡醒提示");
+                var server = context.getLevel().getServer();
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), NEXT_NIGHT);
+                sleep(context, fixture, true, () -> {
+                    try (fixture) {
+                        context.assertTrue(brain(fixture) == 0, "下一夜睡满没有清脑疲劳");
+                        context.assertTrue(restedMessages(fixture) == 2, "下一夜睡满没有睡醒提示");
+                    }
+                    context.succeed();
+                });
+            });
         });
     }
 
@@ -188,6 +214,32 @@ public final class HumanSleepGameTest {
                     context.assertTrue(state.getFatigue() == 0, "修炼中去睡，睡满后组织 " + state.getId() + " 仍有疲劳");
                 }
                 context.assertTrue(restedMessages(fixture) == 1, "修炼中去睡，睡满没有提示");
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void breathingWorksAgainAfterGettingUp(GameTestHelper context) {
+        // 躺下关掉了修炼场景；起床后要重新接上，否则再开吐纳时会话为空，宿主报错把身体暂停到重登。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        sleep(context, fixture, false, () -> {
+            try (fixture) {
+                var control = BreathControl.newBuilder().setAction(BreathAction.BEGIN_BREATHING)
+                        .setAutomatic(true /* automatic */).setSequence(1).build();
+                var request = GatheringRequest.newBuilder().setProtocolVersion(1)
+                        .setRequestId(UUID.randomUUID().toString())
+                        .setBodyId(fixture.player.getStringUUID()).setBreath(control).build();
+                RuntimeException failure = null;
+                try {
+                    var response = fixture.body().gather(now(context), request);
+                    context.assertTrue(response.hasView() && fixture.body().breathingActive(),
+                            "起床后吐纳开不起来：" + response);
+                } catch (RuntimeException thrown) {
+                    failure = thrown;
+                }
+                context.assertTrue(failure == null, "起床后开吐纳出错：" + failure);
             }
             context.succeed();
         });

@@ -32,6 +32,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** 玩家受控会话的执行宿主；身体、费用和实际打击仍走既有权威入口。 */
 public final class HumanControl implements PlayerControlHost {
@@ -40,6 +42,9 @@ public final class HumanControl implements PlayerControlHost {
     private static final int INTENT_TTL_TICKS = 4;
     private static final long MILLIS_PER_TICK = 50;
     private static final double SENSE_RANGE = 32;
+    /** 一个移动包里，偏离意图方向（或反着走）最多容许的水平位移：转向时的惯性、冰面滑行。 */
+    private static final double STRAY_BLOCKS = 0.3;
+    private static final Logger LOG = LoggerFactory.getLogger(HumanControl.class);
     private static final double FULL_ATTACK = 1;
     private static final float MAX_PITCH = 90;
     private static final Map<UUID, Active> active = new HashMap<>();
@@ -142,7 +147,9 @@ public final class HumanControl implements PlayerControlHost {
             }
             return true;
         }
-        if (player == null || !player.isAlive() || session.getEndsTick() <= server.overworld().getGameTime()) {
+        if (player == null || !player.isAlive() || session.getEndsTick() <= server.overworld().getGameTime()
+                || HumanTechniqueHost.effectBody(playerId) == null) {
+            // 身体暂停、还没就绪的玩家不能接管：之后每 tick 都要读这具身体。
             return false;
         }
         if (matches) {
@@ -199,10 +206,18 @@ public final class HumanControl implements PlayerControlHost {
             Active value = active.get(id);
             if (player == null) {
                 active.remove(id);
-            } else if (!player.isAlive() || tick >= value.session.getEndsTick()) {
+            } else if (!player.isAlive() || tick >= value.session.getEndsTick()
+                    || HumanTechniqueHost.effectBody(id) == null) {
+                // 控制期间身体被暂停也就此结束。
                 end(player);
             } else {
-                drive(player, value, tick);
+                try {
+                    drive(player, value, tick);
+                } catch (RuntimeException failure) {
+                    // 一名受控玩家出错只结束这一场控制，不能打断服务器 tick、连累别的玩家。
+                    LOG.error("受控玩家 {} 的控制出错，结束这次控制", player.getScoreboardName(), failure);
+                    end(player);
+                }
             }
         }
     }
@@ -213,7 +228,11 @@ public final class HumanControl implements PlayerControlHost {
         if (value.decision != null && value.decided == value.session && tick < value.decision.getValidUntilTick()) {
             ControlIntent intent = replay(value, tick);
             validate(value.session, intent.getSequence(), tick, intent);
-            if (send(player, intent) && !HumanStaggerLock.isLocked(player.getUUID())) {
+            if (!send(player, intent)) {
+                return;
+            }
+            value.intent = intent;
+            if (!HumanStaggerLock.isLocked(player.getUUID())) {
                 execute(player, value, intent);
             }
             return;
@@ -232,6 +251,7 @@ public final class HumanControl implements PlayerControlHost {
             if (!send(player, intent)) {
                 return;
             }
+            value.intent = intent;
             if (!HumanStaggerLock.isLocked(player.getUUID())) {
                 execute(player, value, intent);
             }
@@ -254,7 +274,10 @@ public final class HumanControl implements PlayerControlHost {
 
     private static ControlRequest request(ServerPlayer player, Active value, long tick) {
         // inspect 以 Human 唯一身体时钟结算，已学功法来自同一份身体进度。
-        var body = HumanTechniqueHost.state().find(player.getUUID());
+        var body = HumanTechniqueHost.effectBody(player.getUUID());
+        if (body == null) {
+            throw new IllegalStateException("受控玩家的身体不可用");
+        }
         body.settle(tick * MILLIS_PER_TICK);
         var snapshot = body.snapshot();
         var position = point(player.position());
@@ -381,6 +404,34 @@ public final class HumanControl implements PlayerControlHost {
         }
     }
 
+    public static boolean allowsMove(ServerPlayer player, Vec3 step) {
+        // 受控期间原版移动仍由客户端报位置。只认最后一次意图方向上的水平位移；
+        // 偏离或反着走超出余量的（改过的客户端自己走）拉回。挨打击退期间客户端照服务端给的速度飞，不拦。
+        Active value = active.get(player.getUUID());
+        if (value == null || player.hurtTime > 0) {
+            return true;
+        }
+        Vec3 flat = new Vec3(step.x, 0, step.z);
+        Vec3 wanted = Vec3.ZERO;
+        ControlIntent intent = value.intent;
+        if (intent != null && !intent.getEnded()) {
+            // 和原版输入换算一致：前后、左右相对意图的朝向转成世界方向。
+            double yaw = Math.toRadians(intent.getYaw());
+            double sine = Math.sin(yaw);
+            double cosine = Math.cos(yaw);
+            wanted = new Vec3(intent.getSideways() * cosine - intent.getForward() * sine, 0,
+                    intent.getForward() * cosine + intent.getSideways() * sine);
+        }
+        double along = 0;
+        Vec3 across = flat;
+        if (wanted.lengthSqr() > 0) {
+            Vec3 direction = wanted.normalize();
+            along = flat.dot(direction);
+            across = flat.subtract(direction.scale(along));
+        }
+        return across.length() + Math.max(0, -along) <= STRAY_BLOCKS;
+    }
+
     private static final class Active {
         private final ControlSession started;
         private ControlSession session;
@@ -388,6 +439,8 @@ public final class HumanControl implements PlayerControlHost {
         private ControlIntent decision;
         private ControlSession decided;
         private String bodyId;
+        /** 最后一次发给客户端的意图（决策或期内重放）；还没发过为空，按站着不动核对。 */
+        private ControlIntent intent;
 
         private Active(ControlSession session) {
             // 会话只持有控制身份、单调序号和上一次决策（含身体 ID），不保存身体副本。

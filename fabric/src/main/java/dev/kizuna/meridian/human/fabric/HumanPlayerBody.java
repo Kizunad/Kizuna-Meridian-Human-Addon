@@ -116,6 +116,8 @@ final class HumanPlayerBody {
     private Motion motion = Motion.IDLE;
     private long targetMillis;
     private long accountedMillis;
+    /** 登录恢复到的时刻。身体存档可能比世界时间新（崩服后世界时间回到上次自动保存），追上之前的时刻都按这一刻算。 */
+    private long resumedMillis = Long.MIN_VALUE;
     private long nextBoundaryMillis;
     private double agingRate = AGING_RATE;
     private String dimensionId;
@@ -309,6 +311,9 @@ final class HumanPlayerBody {
     void resume(long millis, String selectedDimensionId) {
         // 离线区间只顺延冻结的身体事件，不把缺席时间计入自然年龄。
         long savedMillis = snapshot().settledAt().elapsedMillis();
+        // 只在世界时间早于身体存档时起作用：从存档时刻接上，不倒退；世界时间追上之前身体不推进、不重复记寿元。
+        millis = Math.max(millis, savedMillis);
+        resumedMillis = millis;
         abandonPractice();
         targetMillis = millis;
         agingRate = 0;
@@ -342,11 +347,13 @@ final class HumanPlayerBody {
     }
 
     boolean observe(long millis, Motion observed) {
+        millis = notBeforeResume(millis);
         // 非 Minecraft 调用方沿用动作变化作为移动信号。
         return observe(millis, observed, observed != Motion.IDLE);
     }
 
     boolean observe(long millis, Motion observed, boolean moved) {
+        millis = notBeforeResume(millis);
         // 每 tick 只比较动作和下一边界；持续做功及空闲恢复最多每秒结算一次。
         boolean stoppedBreathing = moved && lastBreathing.getActive() && !lastBreathing.getAutomatic();
         if (stoppedBreathing) {
@@ -419,6 +426,7 @@ final class HumanPlayerBody {
     }
 
     void settle(long millis) {
+        millis = notBeforeResume(millis);
         // 先用当刻状态同步守式占用，长区间再逐个经过起手、耗尽和修炼边界。
         BodySnapshot before = snapshot();
         long now = before.settledAt().elapsedMillis();
@@ -440,6 +448,11 @@ final class HumanPlayerBody {
             settleInterval(boundary);
             settleGuard();
         } while (boundary < millis);
+    }
+
+    private long notBeforeResume(long millis) {
+        // 世界时间还没追上登录恢复的时刻时，外部给的时刻一律按恢复时刻算，不当成倒退把身体暂停。
+        return Math.max(millis, resumedMillis);
     }
 
     private void settleGuard() {
@@ -575,6 +588,7 @@ final class HumanPlayerBody {
      * 结清会失败或停在别处时为空：身体已死，millis 早于已记账的时间或身体时钟，寿元在 millis 或之前用完。
      */
     Optional<TechniqueBodyStamp> bodyStamp(long millis) {
+        millis = notBeforeResume(millis);
         BodySnapshot body = snapshot();
         if (body.vitality().dead()) {
             return Optional.empty();
@@ -627,6 +641,7 @@ final class HumanPlayerBody {
     }
 
     void connectGathering(long millis, Consumer<GatheringResponse> output) {
+        millis = notBeforeResume(millis);
         // 同一个真实身体仅保留一个连接会话，窗口开关不会创建演示身体。
         disconnectGathering(millis);
         targetMillis = millis;
@@ -677,6 +692,7 @@ final class HumanPlayerBody {
     }
 
     GatheringResponse gather(long millis, GatheringRequest request) {
+        millis = notBeforeResume(millis);
         // 请求只有输入方向与序号；玩家、时钟、环境和能力由当前宿主绑定。
         if (!learnedGathering() && (request.hasStart() || !hasBasicBreathingGrant())) {
             return gatheringFailure(request, FailureCode.ACCESS_DENIED);
@@ -684,6 +700,10 @@ final class HumanPlayerBody {
         if (startsBreathing(request) && refiningBreathingOrgan()) {
             // 肺炼期间肺忙于炼化，开始吐纳与纳气都要等炼化收尾；结束与查看照常。
             return gatheringFailure(request, FailureCode.ORGAN_BUSY);
+        }
+        if (gathering == null) {
+            // 修炼场景关着（躺在床上等）：回忙，不能当成宿主故障把身体暂停。
+            return gatheringFailure(request, FailureCode.GATHERING_BUSY);
         }
         settleBeforeSession(millis);
         targetMillis = millis;
@@ -742,6 +762,7 @@ final class HumanPlayerBody {
     }
 
     HumanOrganRefining.Batch refine(long millis, EffectIntent effect, HumanRefineRecipes recipes) {
+        millis = notBeforeResume(millis);
         // 起批前结清身体时间，使上一批在同一毫秒完成；肺炼与吐纳互斥，先停下吐纳再取料。
         settle(millis);
         boolean usesLungs = effect.getOrganRefine().getOrganIdsList().stream()
@@ -758,6 +779,7 @@ final class HumanPlayerBody {
     }
 
     boolean endRefine(long millis, String castId) {
+        millis = notBeforeResume(millis);
         // 只有本次施放仍占用器官时才结算；之后不再起批，已完成的产物立即送回，仍在加工的一批由周期推进收尾。
         if (!HumanOrganRefining.casting(snapshot(), castId)) {
             return false;
@@ -769,6 +791,7 @@ final class HumanPlayerBody {
     }
 
     boolean advanceGathering(long millis) {
+        millis = notBeforeResume(millis);
         // 只在会话边界执行气流；普通玩家静止且未吐纳时没有这项周期计算。
         targetMillis = millis;
         if (gathering == null || gathering.nextBoundaryMillis() == 0 || millis < gathering.nextBoundaryMillis()) {
@@ -798,6 +821,7 @@ final class HumanPlayerBody {
     }
 
     void disconnectGathering(long millis) {
+        millis = notBeforeResume(millis);
         // 先解除旧会话占用再清掉连接；已经进入器官或在途的真元留在权威身体中。
         openingSession = null;
         targetMillis = millis;
@@ -826,6 +850,7 @@ final class HumanPlayerBody {
     }
 
     FailureCode startOpening(long millis, String meridianId) {
+        millis = notBeforeResume(millis);
         // 服务端绑定当前玩家，先结清时间再提交选择规则的 Protobuf 意图。
         if (!progress().getQiNotesRead()) {
             return FailureCode.ACCESS_DENIED;
@@ -836,6 +861,7 @@ final class HumanPlayerBody {
     }
 
     FailureCode debugQi(long millis, DebugQi request) {
+        millis = notBeforeResume(millis);
         // 仅由已检查管理员权限的宿主命令调用；临时授权不会泄漏到普通网络处理器。
         settle(millis);
         debugAuthorized = true;
@@ -847,6 +873,7 @@ final class HumanPlayerBody {
     }
 
     FailureCode cultivate(long millis, CultivationInput input) {
+        millis = notBeforeResume(millis);
         // 所有普通操作都要求残卷授权；OP 资源命令通过独立权限入口执行。
         if (!progress().getQiNotesRead() || !progress().getMiddleJiaoScrollRead()) {
             return FailureCode.ACCESS_DENIED;
@@ -861,6 +888,7 @@ final class HumanPlayerBody {
     }
 
     FailureCode completeOpening(long millis, String target) {
+        millis = notBeforeResume(millis);
         // 管理命令只给出目标；成长数值来自人体，Framework 共用正常完成与持久化路径。
         settle(millis);
         var plan = ActivityMessages.BodyActivity.newBuilder();
@@ -879,6 +907,7 @@ final class HumanPlayerBody {
     }
 
     BodyMessages.Realm ascend(long millis) {
+        millis = notBeforeResume(millis);
         // 管理命令把游炁直接推到真炁，走中焦突破成功时同一次相变与境界写入；已是真炁或更高时不提交。
         settle(millis);
         if (snapshot().realm() != Realm.WANDERING_QI) {
@@ -908,6 +937,7 @@ final class HumanPlayerBody {
     }
 
     ResponseEnvelope applyTechnique(long millis, TechniqueHostRequest request) {
+        millis = notBeforeResume(millis);
         // 固定可信身份保留功法原始请求与预期版本，释放沿现有世界归位回调处理。
         settle(millis);
         BodyCommand command = BodyCommand.newBuilder()
@@ -928,6 +958,7 @@ final class HumanPlayerBody {
     }
 
     ResponseEnvelope applyAddonActivity(long millis, String callerId, RequestEnvelope request) {
+        millis = notBeforeResume(millis);
         // 来源只在可信进程内调用的动态范围内授权，网络入口不能借用此身份。
         if (trustedActivityCaller != null) {
             throw HumanErrors.hostRejected(FailureCode.ACCESS_DENIED);
@@ -980,6 +1011,7 @@ final class HumanPlayerBody {
     }
 
     FailureCode pauseOpening(long millis) {
+        millis = notBeforeResume(millis);
         // 暂停基于权威任务目标，客户端不能指定另一具身体或自报余额。
         settle(millis);
         var task = snapshot().openingTask();
@@ -1002,6 +1034,7 @@ final class HumanPlayerBody {
     }
 
     ResponseEnvelope applyExertion(long millis, RequestEnvelope request) {
+        millis = notBeforeResume(millis);
         // 身体身份已由宿主核对；普通命令保留原请求与版本。
         // 能力不足时直接返回业务拒绝。
         settle(millis);
@@ -1014,6 +1047,7 @@ final class HumanPlayerBody {
     }
 
     void revive(long millis) {
+        millis = notBeforeResume(millis);
         // 死态不推进生理时间；复活命令直接使用当前宿主时刻并只扣一次寿元。
         var command = BodyCommand.newBuilder()
                 .setBodyId(id.value())
@@ -1032,6 +1066,7 @@ final class HumanPlayerBody {
     }
 
     ResponseEnvelope applyHealth(long millis, RequestEnvelope request) {
+        millis = notBeforeResume(millis);
         // 独立伤害附属保留自己的事件身份与读取版本，宿主不能替它刷新版本绕过并发校验。
         settle(millis);
         ResponseEnvelope response = MeridianProtocol.decodeResponse(
@@ -1051,6 +1086,7 @@ final class HumanPlayerBody {
     }
 
     ResponseEnvelope open(long millis, OpeningMessages.MeridianOpeningRequest request) {
+        millis = notBeforeResume(millis);
         // 连接内的意图使用框架编排；不把客户端版本替换成当前版本来绕过冲突检查。
         if (!progress().getQiNotesRead()) {
             return ResponseEnvelope.newBuilder().setProtocolVersion(1).setRequestId(request.getRequestId())
@@ -1121,6 +1157,7 @@ final class HumanPlayerBody {
     }
 
     boolean beginPractice(long millis, String castId, TechniqueDefinition definition) {
+        millis = notBeforeResume(millis);
         // 切换后的首次接触用新摄入倍率，截止切换时刻的膈肌负担用旧费率。
         settle(millis);
         var body = snapshot();
@@ -1140,6 +1177,7 @@ final class HumanPlayerBody {
     }
 
     boolean endPractice(long millis) {
+        millis = notBeforeResume(millis);
         // 断线、外部清效和主动收势可能重合，按身体中正在维持的身份结束一次。
         if (TechniqueBreathingPractice.active(snapshot()).isEmpty()) {
             return false;
