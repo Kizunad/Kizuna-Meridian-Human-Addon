@@ -59,7 +59,7 @@ public final class HumanInnerVisionGameTest {
     }
 
     private static void readScroll(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
-        // give 与真实物品 use 共用正式注册身份，首次提示必须是动作栏消息且只出现一次。
+        // give 与真实物品 use 共用正式注册身份，首次提示发在聊天栏（不在动作栏闪一下，Progression 走查 D2）且只出现一次。
         command(fixture.player, "give @s meridian_progression:inner_vision_scroll");
         var scroll = BuiltInRegistries.ITEM.get(Identifier.parse("meridian_progression:inner_vision_scroll"))
                 .orElseThrow()
@@ -74,11 +74,11 @@ public final class HumanInnerVisionGameTest {
         long prompts = fixture.connection.packets().stream()
                 .filter(ClientboundSystemChatPacket.class::isInstance)
                 .map(ClientboundSystemChatPacket.class::cast)
-                .filter(ClientboundSystemChatPacket::overlay)
+                .filter(packet -> !packet.overlay())
                 .filter(packet -> packet.content().getContents() instanceof TranslatableContents text
                         && text.getKey().equals(UNLOCK_MESSAGE))
                 .count();
-        context.assertTrue(prompts == 1, "内观首次动作栏提示缺失或重复：" + prompts);
+        context.assertTrue(prompts == 1, "内观首次聊天栏提示缺失或重复：" + prompts);
     }
 
     private static void verifyReset(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
