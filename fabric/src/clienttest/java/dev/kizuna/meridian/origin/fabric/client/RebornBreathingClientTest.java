@@ -12,6 +12,7 @@ import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueReference;
 import dev.kizuna.meridian.ui.client.BodyUiModule;
+import dev.kizuna.meridian.ui.client.BreathingCanvas;
 import io.wispforest.owo.ui.container.ScrollContainer;
 import io.wispforest.owo.ui.core.ParentUIComponent;
 import io.wispforest.owo.ui.core.UIComponent;
@@ -44,6 +45,8 @@ public final class RebornBreathingClientTest implements FabricClientGameTest {
     private static final String CODEX_SCREEN = "dev.kizuna.meridian.ui.client.CodexScreen";
     private static final int OFFER_LIMIT = 32;
     private static final int SETTLE_TICKS = 12;
+    // 画布边距 4、字边距 3，再往里 2 格落在「收起示范」字上。
+    private static final int DEMO_TOGGLE_INSET = 9;
     private static final float HALF = 0.5f;
     private static final double INTAKE = 1.5;
     private static final int EFFECT_GUI_SCALE = 2;
@@ -328,6 +331,11 @@ public final class RebornBreathingClientTest implements FabricClientGameTest {
         context.waitTicks(SETTLE_TICKS);
         click(context, "breathing-automatic");
         click(context, "breathing-start");
+        if (context.computeOnClient(client -> demoShowing())) {
+            // 首次点开始放吐纳示范，示范占满窗口、开始键挪出去点不到；照玩家的走法点右上角「收起示范」。
+            collapseDemo(context);
+            isTrue(!context.computeOnClient(client -> demoShowing()), "点「收起示范」后示范没收起");
+        }
         if (!context.computeOnClient(client -> module().gatheringView().getBreathing().getActive())) {
             click(context, "breathing-start");
         }
@@ -336,6 +344,32 @@ public final class RebornBreathingClientTest implements FabricClientGameTest {
             return breath.getActive() && breath.getAutomatic()
                     && breath.getIntakeMultiplier() == INTAKE && breath.getAbsorbedQi() > 0;
         });
+    }
+
+    private static boolean demoShowing() {
+        // 示范开没开只在画布包内可见，测试经反射读取。
+        try {
+            BreathingCanvas canvas = module().cultivationPanel().canvas();
+            Method demo = BreathingCanvas.class.getDeclaredMethod("demo");
+            demo.setAccessible(true);
+            return ((Optional<?>) demo.invoke(canvas)).isPresent();
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError("读不到吐纳示范状态", failure);
+        }
+    }
+
+    private static void collapseDemo(ClientGameTestContext context) {
+        // 「收起示范」贴在画布右上角，往里收几格点在字上，用真实鼠标按键。
+        var cursor = context.computeOnClient(client -> {
+            BreathingCanvas canvas = module().cultivationPanel().canvas();
+            var window = client.getWindow();
+            float scale = (float) window.getScreenWidth() / window.getGuiScaledWidth();
+            return new Vec2((canvas.x() + canvas.width() - DEMO_TOGGLE_INSET) * scale,
+                    (canvas.y() + DEMO_TOGGLE_INSET) * scale);
+        });
+        context.getInput().setCursorPos(cursor.x, cursor.y);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTicks(SETTLE_TICKS);
     }
 
     private static void click(ClientGameTestContext context, String id) {
