@@ -37,7 +37,7 @@ public final class HumanCultivationRules {
 
     public static HumanCultivationRules load(Path file) {
         // 首次启动写出可编辑配置；损坏配置明确拒绝启动，不静默恢复初值。
-        return parse(TomlFile.readOrExport(file, HumanCultivationRules.class, "/" + FILE_NAME));
+        return TomlFile.load(file, HumanCultivationRules.class, "/" + FILE_NAME, HumanCultivationRules::parse);
     }
 
     public static HumanCultivationRules parse(String text) {

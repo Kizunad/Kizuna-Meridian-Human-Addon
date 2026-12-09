@@ -37,7 +37,7 @@ public final class HumanWhetstoneRules {
 
     public static void configure(Path file) {
         // 首次启动写出可编辑配置，损坏配置明确拒绝启动。
-        configuredRules = parse(TomlFile.readOrExport(file, HumanWhetstoneRules.class, "/" + FILE_NAME));
+        configuredRules = TomlFile.load(file, HumanWhetstoneRules.class, "/" + FILE_NAME, HumanWhetstoneRules::parse);
     }
 
     public static HumanWhetstoneRules parse(String text) {

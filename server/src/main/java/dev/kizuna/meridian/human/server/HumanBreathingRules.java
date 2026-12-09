@@ -36,7 +36,7 @@ public final class HumanBreathingRules {
 
     public static HumanBreathingRules load(Path file) {
         // 首次启动写出可编辑配置；损坏配置明确拒绝启动，不静默恢复初值。
-        return parse(TomlFile.readOrExport(file, HumanBreathingRules.class, "/" + FILE_NAME));
+        return TomlFile.load(file, HumanBreathingRules.class, "/" + FILE_NAME, HumanBreathingRules::parse);
     }
 
     public static HumanBreathingRules parse(String text) {

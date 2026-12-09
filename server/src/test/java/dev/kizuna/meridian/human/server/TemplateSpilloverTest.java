@@ -5,8 +5,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -39,13 +39,16 @@ public final class TemplateSpilloverTest {
                 [templates."test:override".parts]
                 """;
         Files.writeString(file, settings);
-        byte[] original = Files.readAllBytes(file);
         var rules = registry.install(file);
         assertTrue(rules.enabled("test:mob", INHERITED));
         double packaged = HumanDamageRules.defaults().multiplier(SOURCE, ARM);
         assertEquals(packaged, rules.multiplier(INHERITED, ARM), 0);
         assertEquals(0, rules.multiplier(OVERRIDDEN, ARM), 0);
-        assertArrayEquals(original, Files.readAllBytes(file));
+        assertEquals(0, rules.multiplier(SOURCE, ARM), 0);
+        // 登记的模板只在内存里合并，不写进文件；升级补的只有随包默认里缺的节，玩家写的原样在前。
+        String after = Files.readString(file);
+        assertTrue(after.startsWith(settings));
+        assertFalse(after.contains(INHERITED));
         assertThrows(IllegalStateException.class, () -> registry.register("test:late", SOURCE));
     }
 }

@@ -44,7 +44,7 @@ public final class HumanAgingRules {
 
     public static HumanAgingRules load(Path file) {
         // 首次启动写出可编辑配置，损坏配置明确拒绝启动。
-        return parse(TomlFile.readOrExport(file, HumanAgingRules.class, "/" + FILE_NAME));
+        return TomlFile.load(file, HumanAgingRules.class, "/" + FILE_NAME, HumanAgingRules::parse);
     }
 
     public static HumanAgingRules parse(String text) {

@@ -33,7 +33,7 @@ public final class HumanDamageRules {
 
     public static HumanDamageRules load(Path file) {
         // 首次启动写出可编辑配置；损坏配置明确拒绝启动，不静默恢复初值。
-        return parse(TomlFile.readOrExport(file, HumanDamageRules.class, "/" + FILE_NAME));
+        return TomlFile.load(file, HumanDamageRules.class, "/" + FILE_NAME, HumanDamageRules::parse);
     }
 
     private static String defaultText() {
@@ -172,7 +172,7 @@ public final class HumanDamageRules {
         }
 
         synchronized HumanDamageRules install(Path file) {
-            // 服主配置的整段优先。合并只在内存中进行，已有文件按原样保留。
+            // 服主配置的整段优先。登记的模板只在内存中合并，不写进文件。
             var configured = load(file);
             var merged = new HashMap<>(additions);
             merged.putAll(configured.templates);
