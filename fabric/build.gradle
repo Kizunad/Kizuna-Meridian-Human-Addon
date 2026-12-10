@@ -132,6 +132,9 @@ loom {
             if (providers.gradleProperty('humanTestReborn').isPresent()) {
                 vmArg '-Dmeridian.human.testReborn=true'
             }
+            if (providers.gradleProperty('humanTestPlacement').isPresent()) {
+                vmArg '-Dmeridian.human.testPlacement=true'
+            }
             programArgs '--width', '1280', '--height', '960'
         }
     }

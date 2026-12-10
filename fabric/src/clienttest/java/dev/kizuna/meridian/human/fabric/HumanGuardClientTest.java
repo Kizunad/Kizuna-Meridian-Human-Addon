@@ -91,6 +91,11 @@ public final class HumanGuardClientTest implements FabricClientGameTest {
             new dev.kizuna.meridian.origin.fabric.client.RebornBreathingClientTest().runTest(context);
             return;
         }
+        // 落点样例实拍另起一个世界，不跑守式那一套。
+        if (Boolean.getBoolean("meridian.human.testPlacement")) {
+            HumanPlacementClientTest.run(context);
+            return;
+        }
         // 在收势中停服，并在同一存档重进核对玩家、区块和身体。
         Departing departing;
         var world = context.worldBuilder().create();

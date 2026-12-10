@@ -5,6 +5,7 @@ import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
+import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
@@ -142,7 +143,8 @@ public final class HumanLimbStrikes {
     private void hitTarget(Hit hit, LivingEntity target) {
         // 盾挡只影响伤害是否成功，不吞掉声明的被挡击退；只有真正受伤才播命中声音；打中和被挡回报给功法服务。
         boolean blocked = target.isBlocking() && facesAttacker(target);
-        boolean damaged = damage(hit, target, blocked);
+        boolean damaged = TechniquePlacementScope.land(actor, target, hit.source(), hit.strike().getPlacement(),
+                () -> damage(hit, target, blocked));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
