@@ -39,6 +39,7 @@ public final class HumanTechniqueAnimations {
             "meridian_wayfarer:wayfarer_",
             "meridian_story:dao_",
             "meridian_story:chui_",
+            "meridian_story:gun_",
             "meridian_story:wj_",
             "meridian_piglin_sword:piglin_sword_");
 

@@ -112,6 +112,19 @@ public class HumanTechniqueAnimationsTest {
     }
 
     @Test
+    public void staffClipsFollowTheFrozenStaffHand() {
+        // 棍族（第 37–40 部 17 式，orch 12-11）按 gun_ 前缀分主副手，副手持棍播 _off。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String move : List.of("pi_tuishao", "sao_zhuankua", "chuo_chouba", "wuhua_suibu", "cheng_chenggao",
+                "wuhua_celun", "wuhua_xuanding", "liao_fenshui", "xuan_dutou", "tui_dengbu", "bo_lizhu", "chu_chenxi",
+                "pi_fengpai", "chuo_tuibu", "chuo_dianxi", "liao_dianjian", "chuo_daoba")) {
+            String clip = "gun_" + move;
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off", HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
     public void weijianClipsFollowTheFrozenSwordHand() {
         // 《苇间剑谱》十七式换成自己的剑族剪辑（orch 12-04），按 wj_ 前缀分主副手，副手出招播 _off。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
