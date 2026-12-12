@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.DrawStrengthArm;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
@@ -72,7 +73,7 @@ public final class HumanProjectileEffects {
             emptyShot(settings);
             return;
         }
-        ShotContext shot = new ShotContext(hand, weapon, settings, velocity);
+        ShotContext shot = new ShotContext(hand, weapon, settings, velocity, TechniqueAfflictions.bodyScale(effect));
         fireVolley(shot, drawn);
     }
 
@@ -139,6 +140,9 @@ public final class HumanProjectileEffects {
         HumanTechniqueArrow properties = (HumanTechniqueArrow) arrow;
         properties.meridianHumanSetPiercing((byte) piercing);
         properties.meridianHumanShieldCooldown(settings.getShieldCooldownMillis());
+        if (settings.hasTiming()) {
+            properties.meridianHumanTiming(new HumanArrowTiming(settings.getTiming(), shot.bodyScale()));
+        }
         if (settings.getProjectileWeapon() == ProjectileWeaponCategory.CROSSBOW) {
             arrow.setSoundEvent(SoundEvents.CROSSBOW_HIT);
         }
@@ -225,5 +229,6 @@ public final class HumanProjectileEffects {
                 actor.getSoundSource(), SOUND_VOLUME, pitch);
     }
 
-    private record ShotContext(InteractionHand hand, ItemStack weapon, LaunchProjectile settings, Vec3 velocity) { }
+    private record ShotContext(InteractionHand hand, ItemStack weapon, LaunchProjectile settings, Vec3 velocity,
+                               double bodyScale) { }
 }

@@ -6,6 +6,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
@@ -140,16 +141,23 @@ public final class HumanLimbStrikes {
         return new DamageSource(type, actor);
     }
 
-    private void hitTarget(Hit hit, LivingEntity target) {
+    private void hitTarget(Hit unscaled, LivingEntity target) {
         // 盾挡只影响伤害是否成功，不吞掉声明的被挡击退；只有真正受伤才播命中声音；打中和被挡回报给功法服务。
         boolean blocked = target.isBlocking() && facesAttacker(target);
-        boolean damaged = HumanDazeWinding.during(hit.effect(), () -> TechniquePlacementScope.land(actor, target,
-                hit.source(), hit.strike().getPlacement(), () -> damage(hit, target, blocked)));
+        // 时机要在扣血前判：受击硬直会先把对方的起手打断。加重乘在剂量上，后面的击退、状态都按加重后的算。
+        TechniqueTimingScope.Judgement judgement = TechniqueTimingScope.judge(target, unscaled.strike().getTiming());
+        Hit hit = unscaled.scaled(judgement.doseMultiplier());
+        boolean damaged = HumanDazeWinding.during(hit.effect(), () -> TechniqueTimingScope.during(target,
+                hit.source(), judgement, () -> TechniquePlacementScope.land(actor, target, hit.source(),
+                        hit.strike().getPlacement(), () -> damage(hit, target, blocked))));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
         }
         if (damaged) {
+            if (!blocked || hit.source().is(DamageTypeTags.BYPASSES_SHIELD)) {
+                TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(hit.effect()));
+            }
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     hit.strike().getTargetStatusesList(), hit.effect(), hit.dose()));
             TechniqueSounds.playAll(actor, target, hit.hitSounds());
@@ -308,5 +316,10 @@ public final class HumanLimbStrikes {
     }
 
     private record Hit(EffectIntent effect, LimbStrike strike, DamageSource source, float dose,
-                       List<SoundCue> hitSounds) { }
+                       List<SoundCue> hitSounds) {
+        Hit scaled(double multiplier) {
+            // 同一下换个剂量，别的照旧。
+            return new Hit(effect, strike, source, (float) (dose * multiplier), hitSounds);
+        }
+    }
 }

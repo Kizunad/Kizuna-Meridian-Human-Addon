@@ -208,8 +208,8 @@ public final class HumanFistGameTest {
         });
     }
 
-    private static HumanCombatFixture prepared(GameTestHelper context,
-                                               HumanTechniqueTestPlayer.PlayerFactory factory) {
+    static HumanCombatFixture prepared(GameTestHelper context,
+                                       HumanTechniqueTestPlayer.PlayerFactory factory) {
         // 开一条手经、学会测试拳整卷，起手只剩站地条件和真实费用。
         var fixture = new HumanCombatFixture(context, factory);
         long now = fixture.human.player.level().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
@@ -219,7 +219,7 @@ public final class HumanFistGameTest {
         return fixture;
     }
 
-    private static CastOutcome cast(HumanCombatFixture fixture, String name) {
+    static CastOutcome cast(HumanCombatFixture fixture, String name) {
         // 每次施放用新的施放身份。
         return cast(fixture, name, UUID.randomUUID().toString());
     }

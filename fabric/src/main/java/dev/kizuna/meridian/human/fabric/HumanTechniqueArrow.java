@@ -5,4 +5,5 @@ public interface HumanTechniqueArrow {
     void meridianHumanSetPiercing(byte piercing);
     void meridianHumanShieldCooldown(long millis);
     long meridianHumanShieldCooldown();
+    void meridianHumanTiming(HumanArrowTiming timing);
 }
