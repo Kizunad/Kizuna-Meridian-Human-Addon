@@ -149,6 +149,8 @@ Minecraft 原版事件由独立 Meridian Vanilla Damage Addon 接线：护甲阶
 
 睡满一觉醒来（`meridian-human-sleep.toml`）：活着的部位回上限的 `part_heal_ratio`，照原版回血扣饱食度；HP 归零的部位回上限的 `zeroed_part_sleep_ratio`（默认 0.05），组织、器官低于上限的回上限的 `tissue_organ_sleep_ratio`（默认 0.05），这两项不扣饱食度。老配置文件缺这两项时按默认值。医疗只是让它们好得更快。
 
+落点的后果（`meridian-human-daze.toml`）：式上写了落点、这一下落在头部组挂功法库的 `meridian_technique:dazed`（眩晕），落在躯干组挂 `meridian_technique:winded`（岔气）；普通攻击不挂。份额 = 这一下扣的 HP ÷ 打中部位上限，低于 `min_share` 不挂；档位 = 份额 × 施放者身体加成 ÷ 部位挨打后剩下的 HP 比例（不低于 `min_capability`）÷ `full_share`，不超过 `max_scale`，状态强度和时长都乘它。岔气挂到玩家身上时照睡觉那样收功、断开运功吐纳，并在下一刻起、状态时长内把每块肌肉的回复和呼吸器官的摄入乘功法库给的倍数（能力修饰，ID 前缀 `meridian_human_host:winded/`）。拳脚的身体加成由 `HumanLimbStrikes` 带进伤害观察方。
+
 Human-UI 的检视信息显示「年龄 / 寿元」，读取同一权威快照，年单位保留一位小数。自然年龄不因死亡等待而补算；复活时只增加额外寿元支出。
 
 ## 整体验证

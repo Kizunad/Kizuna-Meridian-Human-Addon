@@ -1,13 +1,20 @@
 package dev.kizuna.meridian.human.fabric;
 
 import dev.kizuna.meridian.core.BodySnapshot;
+import dev.kizuna.meridian.protocol.CapabilityProtobuf;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusParticles;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
 import dev.kizuna.meridian.technique.server.TechniqueService;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.Holder;
+import net.minecraft.core.particles.ParticleType;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
@@ -31,12 +38,14 @@ public final class HumanPlacementGameTest {
     private static final double HIGH_DEGREES = -25;
     private static final long DOWN_MILLIS = 5_000;
     private static final double DOWN_MOVEMENT = 0.2;
+    private static final long WINDED_CHECK_MILLIS = 4_000;
+    private static final double WINDED_CHECK_MULTIPLIER = 0.5;
     private static final Placement CLEAVE = Placement.newBuilder()
             .setMain("arms").setLow("torso").setHigh("head").build();
-    /** 人形部位组，和伤害附属随包配置的 anatomies."human:adult" 一致。 */
+    /** 瞄各组时能落到的部位，和伤害附属随包配置的 aims、anatomies 一致；颈只有瞄头颈才落。 */
     private static final Map<String, List<String>> GROUPS = Map.of(
             "head", List.of("head"),
-            "torso", List.of("neck", "chest", "abdomen", "pelvis"),
+            "torso", List.of("chest", "abdomen", "pelvis"),
             "arms", List.of("left_upper_arm", "left_forearm", "left_hand",
                     "right_upper_arm", "right_forearm", "right_hand"),
             "legs", List.of("left_thigh", "left_lower_leg", "left_foot",
@@ -64,6 +73,58 @@ public final class HumanPlacementGameTest {
                     DOWN_MILLIS, DOWN_MOVEMENT, TechniqueService.StaggerKind.DOWN));
             expectGroup(context, attacker, defender, HIGH_DEGREES, placedPunch(), "torso");
         });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void cleaveToTheHeadDazesAndToTheTorsoWinds(GameTestHelper context) {
+        // 斧子落在臂上什么都不挂；抬头一拳落头挂眩晕，低头一斧落躯干挂岔气（斧子劈头会直接打倒、一拳打胸不到半成，都不挂）。
+        duel(context, (attacker, defender) -> {
+            attacker.hold(Items.IRON_AXE, Items.AIR);
+            Function<String, EffectIntent> cleave = castId -> placed(HumanCombatFixture.strike("cleave", 0, castId));
+            var player = defender.player;
+            expectGroup(context, attacker, defender, 0, cleave.apply("arms"), "arms");
+            context.assertTrue(!player.hasEffect(effect(HumanDazeWinding.DAZED))
+                    && !player.hasEffect(effect(HumanDazeWinding.WINDED)), "落在臂上也挂了眩晕或岔气");
+            BodySnapshot before = defender.body().snapshot();
+            defender.connection.packets().clear();
+            expectGroup(context, attacker, defender, HIGH_DEGREES, placedPunch(), "head");
+            context.assertTrue(player.hasEffect(effect(HumanDazeWinding.DAZED)), "落在头上没挂眩晕；头部 HP "
+                    + partHp(before, "head") + " → " + partHp(defender.body().snapshot(), "head")
+                    + "，倒下 " + player.isDeadOrDying());
+            context.assertTrue(sawParticles(defender, TechniqueStatusParticles.DAZE_STARS), "挂了眩晕却没出金星");
+            BodySnapshot beforeTorso = defender.body().snapshot();
+            expectGroup(context, attacker, defender, LOW_DEGREES, cleave.apply("low"), "torso");
+            context.assertTrue(player.hasEffect(effect(HumanDazeWinding.WINDED)), "落在躯干没挂岔气；各部位掉血 "
+                    + partLosses(beforeTorso, defender.body().snapshot())
+                    + "，倒下 " + player.isDeadOrDying());
+            context.assertTrue(sawParticles(defender, TechniqueStatusParticles.WINDED_BREATH), "挂了岔气却没出散气");
+            windedModifiersPassFramework(defender);
+        });
+    }
+
+    private static boolean sawParticles(HumanTechniqueTestPlayer viewer, ParticleType<?> type) {
+        // 看真正发到客户端的包：状态挂上了但粒子没发，玩家眼里就是什么都没发生。
+        return viewer.connection.packets().stream().anyMatch(packet ->
+                packet instanceof ClientboundLevelParticlesPacket particles
+                        && particles.getParticle().getType() == type);
+    }
+
+    private static void windedModifiersPassFramework(HumanTechniqueTestPlayer defender) {
+        // 岔气压回复是排到下一刻挂的，这里直接把同一批修正过一遍框架校验：器官修正不许带组织维度。
+        long durationMillis = WINDED_CHECK_MILLIS;
+        for (var modifier : HumanDazeWinding.modifiers(defender.body().techniqueMessage(), 0, durationMillis,
+                WINDED_CHECK_MULTIPLIER)) {
+            CapabilityProtobuf.fromModifier(modifier);
+        }
+    }
+
+    private static double partHp(BodySnapshot body, String part) {
+        // 失败时报这个部位挨打前后的 HP，看是份额不够门槛还是人倒了。
+        return groupHp(body, List.of(part));
+    }
+
+    private static Holder<MobEffect> effect(String id) {
+        return TechniqueStatusBenefits.get(id).effect();
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)

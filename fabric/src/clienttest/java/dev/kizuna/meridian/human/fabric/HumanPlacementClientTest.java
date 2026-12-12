@@ -65,10 +65,10 @@ final class HumanPlacementClientTest {
     private static final int AIM_FRAMES = 6;
     private static final int AFTER_FRAMES = 10;
     private static final double EPSILON = 0.00001;
-    /** 人形部位组，和伤害附属随包配置的 anatomies."human:adult" 一致。 */
+    /** 瞄各组时能落到的部位，和伤害附属随包配置的 aims、anatomies 一致；颈只有瞄头颈才落。 */
     private static final Map<String, List<String>> GROUPS = Map.of(
             "head", List.of("head"),
-            "torso", List.of("neck", "chest", "abdomen", "pelvis"),
+            "torso", List.of("chest", "abdomen", "pelvis"),
             "arms", List.of("left_upper_arm", "left_forearm", "left_hand",
                     "right_upper_arm", "right_forearm", "right_hand"),
             "legs", List.of("left_thigh", "left_lower_leg", "left_foot",

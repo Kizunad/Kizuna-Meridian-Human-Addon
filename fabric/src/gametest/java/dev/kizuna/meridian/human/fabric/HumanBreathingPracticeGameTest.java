@@ -13,7 +13,9 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.DebugQiMode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueBreathingStatuses;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
 import dev.kizuna.meridian.technique.server.TechniqueBreathingPractice;
 import dev.kizuna.meridian.technique.server.TechniqueService;
@@ -45,6 +47,9 @@ public final class HumanBreathingPracticeGameTest {
     private static final long MILLIS_PER_SECOND = 1000;
     private static final int PRACTICE_TRANSFER_WAIT_TICKS = 20;
     private static final double EPSILON = 1e-9;
+    private static final double FULL_STRENGTH = 1;
+    /** 岔气排到下一刻才动身体，多等一刻再查。 */
+    private static final int WINDED_WAIT_TICKS = 2;
 
     @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)
     public void guardBreathingAndInjuryShareTheSameBodyClock(GameTestHelper context) {
@@ -170,6 +175,34 @@ public final class HumanBreathingPracticeGameTest {
             context.assertTrue(TechniqueBreathingPractice.active(original.snapshot()).isEmpty(),
                     "断线后仍在运功");
             context.succeed();
+        });
+    }
+
+    @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)
+    public void windedEndsPracticeCutsGatheringAndSlowsRecovery(GameTestHelper context) {
+        // 运着功、连着吐纳时挂上岔气：下一刻收功、断开吐纳，身体上挂着压回复的倍率；挂上的当场不动身体。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        start(context, fixture);
+        context.runAfterDelay(AFTER_WARMUP, () -> {
+            var body = fixture.body();
+            body.connectGathering(HumanTechniqueHost.nowMillis(), response -> { });
+            TechniqueAfflictions.apply(fixture.player,
+                    TargetStatus.newBuilder().setStatusId(HumanDazeWinding.WINDED).build(), FULL_STRENGTH);
+            context.assertTrue(TechniqueBreathingPractice.active(body.snapshot()).isPresent()
+                    && body.gatheringConnected(), "挂上的当场就动了身体，会嵌进伤害结算");
+            context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+                try (fixture) {
+                    assertEnded(context, fixture);
+                    context.assertFalse(body.gatheringConnected(), "岔气没断开吐纳");
+                    var slowed = body.techniqueMessage().getModifiersList().stream()
+                            .filter(modifier -> modifier.getId().startsWith(HumanDazeWinding.CALLER)).toList();
+                    context.assertTrue(slowed.stream().anyMatch(modifier -> modifier.hasTissueId()
+                            && modifier.getRecoveryPeak() < 1), "肌肉耐力回复没压慢：" + slowed);
+                    context.assertTrue(slowed.stream().anyMatch(modifier -> modifier.hasOrganId()
+                            && modifier.getIntakePeak() < 1), "呼吸器官摄入没压慢：" + slowed);
+                    context.succeed();
+                }
+            });
         });
     }
 

@@ -14,6 +14,7 @@ import dev.kizuna.meridian.human.server.HumanBreathingRules;
 import dev.kizuna.meridian.human.server.HumanCultivationRules;
 import dev.kizuna.meridian.human.server.HumanDamageRules;
 import dev.kizuna.meridian.human.server.HumanAgingRules;
+import dev.kizuna.meridian.human.server.HumanDazeRules;
 import dev.kizuna.meridian.human.server.HumanSleepRules;
 import dev.kizuna.meridian.human.server.HumanWhetstoneRules;
 import dev.kizuna.meridian.human.server.HumanErrors;
@@ -122,6 +123,7 @@ public final class HumanFabric implements ModInitializer {
         HumanAgingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanAgingRules.FILE_NAME));
         HumanSleepRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanSleepRules.FILE_NAME));
+        HumanDazeRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanDazeRules.FILE_NAME));
         HumanWhetstoneRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanWhetstoneRules.FILE_NAME));
         HumanWhetstone.initialize();
@@ -135,6 +137,7 @@ public final class HumanFabric implements ModInitializer {
         HumanTechniqueEffects.initialize();
         HumanGuard.initialize();
         HumanInjuryParts.initialize();
+        HumanDazeWinding.initialize();
         HumanPracticeFacts.initialize();
         HumanControl.initialize();
         CultivationStateTrigger.register();
