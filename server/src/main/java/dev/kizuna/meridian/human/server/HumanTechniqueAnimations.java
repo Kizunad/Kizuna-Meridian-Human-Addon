@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.human.server;
 
 import java.util.List;
+import java.util.Optional;
 
 /** 玩家与类人共用的人体功法表现映射，不保存播放或身体状态。 */
 public final class HumanTechniqueAnimations {
@@ -19,20 +20,25 @@ public final class HumanTechniqueAnimations {
 
         public String clip(GuardMotion motion) {
             // 同一种守姿的三个片段使用 PA 的同一组命名。
-            return switch (motion) {
-                case HOLD -> hold;
-                case LOWER -> hold + "_lower";
-                case HIT -> hold + "_hit";
-            };
+            return guardClip(hold, motion);
         }
     }
+
+    /**
+     * 有自己一套保持、受击、收势剪辑的守式表现：路径就是保持段的 PA 剪辑 ID，不按主手在抱架、兵器架之间换
+     * （陈恪守架是独立命名的式，有他自己的横剑架，见 REUSE-FIX A3）。
+     */
+    private static final List<String> OWN_GUARD_PRESENTATIONS = List.of("meridian_story:rival_guard");
     /** 交给 PA 的起播时刻（世界 tick）和播放倍率。 */
     public record Playback(long startTick, float rate) { }
 
+    /** 寻隙剑谱·错步避锋：左右各一段，主副手各一套（xunxi_side_step_left / _right，副手再加 _off）。 */
+    private static final String SIDE_STEP = "xunxi_side_step";
     private static final long MILLIS_PER_TICK = 50;
     private static final float FULL_RATE = 1;
     private static final List<String> HANDED_PRESENTATIONS = List.of(
             "meridian_story:yunxi_",
+            "meridian_story:xunxi_",
             "meridian_story:taiji_",
             "meridian_story:changbing_",
             "meridian_door_breaker:door_breaker_",
@@ -51,19 +57,16 @@ public final class HumanTechniqueAnimations {
         }
         // 有主副手两套剪辑的功法沿用起手快照选手。
         boolean handed = HANDED_PRESENTATIONS.stream().anyMatch(presentationId::startsWith);
-        if (handed && selectedHand == CastHand.OFF) {
-            return path + "_off";
+        String hand = handed && selectedHand == CastHand.OFF ? "_off" : "";
+        if (path.equals(SIDE_STEP)) {
+            // 错步避锋按功法库 SIDE 冲量的取向挑左右：输入的横向分量朝右才往右挪，其余（含没有输入）往左。
+            return path + (across(direction) < 0 ? "_right" : "_left") + hand;
         }
-        if (!path.equals("technique_dash")) {
-            return path;
+        if (!hand.isEmpty() || !path.equals("technique_dash")) {
+            return path + hand;
         }
-        double yaw = Math.toRadians(direction.yawDegrees());
-        double forwardX = -Math.sin(yaw);
-        double forwardZ = Math.cos(yaw);
-        double x = direction.x();
-        double z = direction.z();
-        double along = x * forwardX + z * forwardZ;
-        double across = x * forwardZ - z * forwardX;
+        double along = along(direction);
+        double across = across(direction);
         if (Math.abs(along) >= Math.abs(across)) {
             if (along < 0) {
                 return "technique_dash_back";
@@ -74,6 +77,17 @@ public final class HumanTechniqueAnimations {
             return "technique_dash_right";
         }
         return "technique_dash_left";
+    }
+
+    private static double along(Direction direction) {
+        double yaw = Math.toRadians(direction.yawDegrees());
+        return direction.x() * -Math.sin(yaw) + direction.z() * Math.cos(yaw);
+    }
+
+    /** 输入在面朝方向上的横向分量：负的朝右。 */
+    private static double across(Direction direction) {
+        double yaw = Math.toRadians(direction.yawDegrees());
+        return direction.x() * Math.cos(yaw) - direction.z() * -Math.sin(yaw);
     }
 
     /**
@@ -93,6 +107,23 @@ public final class HumanTechniqueAnimations {
 
     private HumanTechniqueAnimations() {
         // 仅提供无 Minecraft 依赖的公开内容映射。
+    }
+
+    /** 守式表现有没有自己的三段剪辑：有就返回保持段剪辑 ID。 */
+    public static Optional<String> ownGuard(String presentationId) {
+        if (!OWN_GUARD_PRESENTATIONS.contains(presentationId)) {
+            return Optional.empty();
+        }
+        return Optional.of(presentationId.substring(presentationId.indexOf(':') + 1));
+    }
+
+    /** 守式三段的命名：保持段 ID、加 _lower 是收势、加 _hit 是受击。 */
+    public static String guardClip(String hold, GuardMotion motion) {
+        return switch (motion) {
+            case HOLD -> hold;
+            case LOWER -> hold + "_lower";
+            case HIT -> hold + "_hit";
+        };
     }
 
     public static String guard(GuardMotion motion) {

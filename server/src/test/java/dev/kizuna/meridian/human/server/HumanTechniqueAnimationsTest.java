@@ -1,8 +1,11 @@
 package dev.kizuna.meridian.human.server;
 
 import dev.kizuna.meridian.human.server.HumanTechniqueAnimations.CastHand;
+import dev.kizuna.meridian.human.server.HumanTechniqueAnimations.GuardMotion;
+import dev.kizuna.meridian.human.server.HumanTechniqueAnimations.GuardStyle;
 import org.junit.Test;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.Assert.assertEquals;
 
@@ -32,6 +35,18 @@ public class HumanTechniqueAnimationsTest {
             assertEquals(clip, HumanTechniqueAnimations.resolve(presentation, direction, CastHand.MAIN));
             assertEquals(clip + "_off", HumanTechniqueAnimations.resolve(presentation, direction, CastHand.OFF));
         }
+    }
+
+    @Test
+    public void rivalGuardHasItsOwnThreeClipsAndGenericGuardStillSwitchesByHand() {
+        // 陈恪守架不再借通用抱架：保持、受击、收势都用他自己的剪辑；通用格挡仍按主手在抱架和兵器架之间换。
+        assertEquals(Optional.of("rival_guard"), HumanTechniqueAnimations.ownGuard("meridian_story:rival_guard"));
+        assertEquals(Optional.empty(), HumanTechniqueAnimations.ownGuard("meridian_basic_techniques:guard_arms"));
+        assertEquals("rival_guard_hit", HumanTechniqueAnimations.guardClip("rival_guard", GuardMotion.HIT));
+        assertEquals("rival_guard_lower", HumanTechniqueAnimations.guardClip("rival_guard", GuardMotion.LOWER));
+        assertEquals("guard_weapon_hit", GuardStyle.WEAPON.clip(GuardMotion.HIT));
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 0);
+        assertEquals("rival_guard", HumanTechniqueAnimations.resolve("meridian_story:rival_guard", direction, CastHand.MAIN));
     }
 
     @Test
@@ -148,6 +163,28 @@ public class HumanTechniqueAnimationsTest {
                     .map(clip -> HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, hand))
                     .toList();
             assertEquals(expected, selected);
+        }
+    }
+
+    @Test
+    public void xunxiMovesFollowTheSwordHandAndSideStepFollowsTheInputSide() {
+        // 寻隙剑谱三式各有主副手剪辑；错步避锋另按 SIDE 冲量的取向（输入横向朝右才往右，其余往左）挑左右。
+        var ahead = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (var hand : CastHand.values()) {
+            String suffix = hand == CastHand.OFF ? "_off" : "";
+            assertEquals("xunxi_held_thrust" + suffix,
+                    HumanTechniqueAnimations.resolve("meridian_story:xunxi_held_thrust", ahead, hand));
+            assertEquals("xunxi_back_lift" + suffix,
+                    HumanTechniqueAnimations.resolve("meridian_story:xunxi_back_lift", ahead, hand));
+            assertEquals("xunxi_side_step_right" + suffix, HumanTechniqueAnimations.resolve(
+                    "meridian_story:xunxi_side_step", new HumanTechniqueAnimations.Direction(0, -1, 0), hand));
+            assertEquals("xunxi_side_step_left" + suffix, HumanTechniqueAnimations.resolve(
+                    "meridian_story:xunxi_side_step", new HumanTechniqueAnimations.Direction(0, 1, 0), hand));
+            assertEquals("xunxi_side_step_left" + suffix, HumanTechniqueAnimations.resolve(
+                    "meridian_story:xunxi_side_step", new HumanTechniqueAnimations.Direction(0, 0, 0), hand));
+            // 转过身以后仍按自己的左右：面朝西（yaw 90）时往北（−Z）是右手边。
+            assertEquals("xunxi_side_step_right" + suffix, HumanTechniqueAnimations.resolve(
+                    "meridian_story:xunxi_side_step", new HumanTechniqueAnimations.Direction(QUARTER_TURN, 0, -1), hand));
         }
     }
 
