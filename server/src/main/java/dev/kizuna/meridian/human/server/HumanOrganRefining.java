@@ -38,8 +38,8 @@ public final class HumanOrganRefining {
             Qi.QiPhase.GAS, "气态",
             Qi.QiPhase.LIQUID, "液态",
             Qi.QiPhase.SOLID, "固态",
-            Qi.QiPhase.ORDERED, "有序态",
-            Qi.QiPhase.COHERENT, "相干态");
+            Qi.QiPhase.ORDERED, "结晶态",
+            Qi.QiPhase.COHERENT, "精纯态");
 
     private HumanOrganRefining() {
         // 规则只生成受校验的活动计划，不持有任何身体或施放状态。

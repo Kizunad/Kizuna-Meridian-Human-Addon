@@ -16,8 +16,8 @@ import static dev.kizuna.meridian.human.server.HumanCultivationNumbers.*;
 /** 中焦周天的可信人体策略；只生成一次原子计划，真元仍由 Framework 保存。 */
 public final class HumanCultivation {
     private static final double REFINEMENT_REFERENCE_DENSITY = 0.01;
-    private static final String NO_QI = "内腔没有可运转真元";
-    private static final String NO_FREE_QI = "八脉里没有可炼的游离态，周天停下";
+    private static final String NO_QI = "经脉内腔没有可运转真元";
+    private static final String NO_FREE_QI = "周天八脉里没有可炼的游离态真元，周天停下";
     private static final double MIN_LAUNCH_QI = 1e-6; // 元；游炁开环的数值下限，更小的余额留在原经脉。
     public static final String PROGRESS = "human:cultivation";
     public static final String CIRCUIT = "human-middle-jiao";
@@ -136,7 +136,7 @@ public final class HumanCultivation {
                                     .setHp(Math.min(spleen.hp(), SPLEEN_OVERLOAD_HP))));
                 }
                 state.setMobilizing(false);
-                failBreakthrough(state, "脾疲劳过载，停止动员");
+                failBreakthrough(state, "脾脏疲劳过度，停止输送真元");
             } else if (!attentionAvailable(body, (state.getRunning() && !state.getAutomatic() ? ATTENTION_WATTS : 0)
                     + MOBILIZE_ATTENTION_WATTS, seconds)) {
                 // 精力不足只停止主动控制，不把注意组织疲劳误算为脾损伤。
@@ -224,7 +224,7 @@ public final class HumanCultivation {
         plan.activity.setRealm(BodyMessages.Realm.TRUE_QI);
         var state = state(body).toBuilder().setLastMillis(body.settledAt().elapsedMillis())
                 .setBreakthrough(false).setMobilizing(false).setBreakthroughSeconds(0).setFuelSeconds(0)
-                .setReason("命令突破：真炁");
+                .setReason("突破：真炁");
         plan.activity.putProgress(PROGRESS, Any.pack(state.build()));
         return plan.build();
     }
@@ -265,7 +265,7 @@ public final class HumanCultivation {
                     return transit;
                 }
                 if (!openedAndIntact(plan.body) || plan.body.openingTask() != null && plan.body.openingTask().active()) {
-                    state.setReason("需要完整开通中焦八脉，且没有正在开脉");
+                    state.setReason("需要完整开通周天八脉，且当前未在开脉");
                     return transit;
                 }
                 state.setRunning(true).setAutomatic(automatic).setAutomaticWaiting(false).setPushing(false).setThrust(1)
@@ -283,7 +283,7 @@ public final class HumanCultivation {
                 }
                 long serverTick = now / 50;
                 if (input.getKeyTick() > serverTick || serverTick - input.getKeyTick() > INPUT_MAX_AGE_TICKS) {
-                    state.setReason("冲关按键已过期");
+                    state.setReason("突破操作超时，本次作废");
                     return transit;
                 }
                 boolean ready = state.getGateRetryUntil() > 0 && state.getExhaling()
@@ -313,7 +313,7 @@ public final class HumanCultivation {
                     return transit;
                 }
                 if (!canStartBreakthrough(plan, state, transit)) {
-                    state.setReason("突破需八脉全开、运转周天、候选至少50元、外壁至少60元");
+                    state.setReason("突破需周天八脉全通并运转，提纯真元至少50、外壁至少60");
                     return transit;
                 }
                 state.setBreakthrough(true).setBreakthroughSeconds(0).setFuelSeconds(0).setMobilizing(true).setReason("");
@@ -427,7 +427,7 @@ public final class HumanCultivation {
     private static QiTransit launch(HumanQiPlan plan, CultivationState.Builder state, long now) {
         // 优先有货的经脉作为闭环起终点，取走的体积原位预约，满身也能安全开环。
         if (plan.body.transits().stream().anyMatch(item -> item.circuit() == null)) {
-            state.setReason("等待已有运输抵达");
+            state.setReason("等待在途真元到达");
             return null;
         }
         // 游炁取内腔里的全部真元；真炁以后只取无属性游离态，从游离态最多的那条起步。
@@ -509,14 +509,14 @@ public final class HumanCultivation {
     private static void breakthrough(HumanQiPlan plan, CultivationState.Builder state, QiTransit transit, double seconds) {
         // 外壁60元仅在启动检查；之后每个整数秒先检查再扣1元，最后一秒不会误要求仍有60元。
         if (!state.getRunning() || !state.getMobilizing() || transit == null || candidateQi(plan, transit) + 1e-9 < CANDIDATE_QI) {
-            failBreakthrough(state, "周天中断、候选不足或动员中断");
+            failBreakthrough(state, "周天中断、候选不足或输送真元中断");
             return;
         }
         double fuelSeconds = state.getFuelSeconds() + seconds;
         while (fuelSeconds >= 1 && state.getBreakthroughSeconds() < BREAKTHROUGH_SECONDS) {
             double wallQi = plan.body.meridianStates().stream().mapToDouble(item -> plan.get("w:" + item.id().value()).totalQi()).sum();
             if (wallQi + 1e-9 < FUEL_PER_SECOND) {
-                failBreakthrough(state, "外壁燃料断供");
+                failBreakthrough(state, "经脉外壁真元耗尽，突破中断");
                 return;
             }
             HumanReserves.withdraw(plan, FUEL_PER_SECOND, true);
@@ -702,7 +702,7 @@ public final class HumanCultivation {
             if (instance.equals(ACTION)) {
                 action.setId("human:middle_jiao").setDisplayName("中焦周天").addOrganIds("brain").addAllGuidedMeridianIds(MERIDIANS);
             } else {
-                action.setId("human:mobilize").setDisplayName("脾主动动员").addOrganIds("spleen");
+                action.setId("human:mobilize").setDisplayName("脾脏主动输送真元").addOrganIds("spleen");
             }
             plan.activity.addStartActions(ActivityAction.newBuilder().setInstanceId(instance).setDefinition(action));
         }

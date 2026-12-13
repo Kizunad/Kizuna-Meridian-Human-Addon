@@ -57,7 +57,7 @@ public final class HumanOpening {
         var rules = new ArrayList<MeridianOpeningRule>();
         for (MeridianDefinition meridian : structure.getMeridiansList()) {
             rules.add(MeridianOpeningRule.newBuilder().setId(ruleId(meridian.getId())).setVersion(RULE_VERSION)
-                    .setDisplayName("开拓" + meridian.getDisplayName()).setTargetMeridianId(meridian.getId())
+                    .setDisplayName("开通" + meridian.getDisplayName()).setTargetMeridianId(meridian.getId())
                     .setActionId(ACTION_ID).setActionVersion(1)
                     .setPolicyId(POLICY_ID).setPolicyConfig(Any.pack(conditions.clone()
                             .setMinimumRealm(minimumRealm(meridian.getId())).build()))

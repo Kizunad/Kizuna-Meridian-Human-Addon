@@ -25,8 +25,8 @@ final class HumanOpeningNumbers {
             return reserves + " 使用 /meridian opening start <经脉 ID> 开始，随后在吐纳窗口持续摄入。";
         }
         String status = switch (task.status()) {
-            case PREPARING -> "汇集增压（储量或近期摄入尚不足）";
-            case HOLDING -> "连续适应";
+            case PREPARING -> "汇聚真元（储量或近期吸入不足）";
+            case HOLDING -> "维持计时";
             case PAUSED -> "已暂停";
             case EXHAUSTED -> "耐力或精力不足";
             case DAMAGED -> "参与经脉或器官失能";
@@ -38,7 +38,7 @@ final class HumanOpeningNumbers {
         double brainFatigue = brain.map(item -> item.fatigueJoules()).orElse(0.0);
         HumanOpeningConditions conditions = HumanOpeningPolicy.conditions(OpeningProtobuf.toRule(task.rule()));
         return reserves + String.format(Locale.ROOT,
-                "\n%s：%s；目标占用 %.2f 体积（启动线 %.0f%%）；维持 %.1f / %.1f 秒；维持耗散 %.2f 元/秒；脑疲劳 %.1f J。",
+                "\n%s：%s；目标占用 %.2f 体积（启动线 %.0f%%）；维持 %.1f / %.1f 秒；维持耗散 %.2f 真元/秒；脑疲劳 %.1f J。",
                 task.rule().displayName(), status, local, conditions.getTargetStartFraction() * 100,
                 task.heldMillis() / 1000.0, task.requiredMillis() / 1000.0,
                 task.rule().holdQiPerSecond(), brainFatigue);

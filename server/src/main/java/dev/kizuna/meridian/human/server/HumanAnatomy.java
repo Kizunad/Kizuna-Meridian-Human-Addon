@@ -52,7 +52,7 @@ final class HumanAnatomy {
         }
         addMuscle(body, "diaphragm", "膈肌", "chest", 150, 80, 10000);
         // 精力以控制组织的可用做功预算表达，和膈肌共享疲劳规则但各自保存状态。
-        body.addTissues(TissueDefinition.newBuilder().setId("attention_network").setDisplayName("注意控制组织")
+        body.addTissues(TissueDefinition.newBuilder().setId("attention_network").setDisplayName("精力中枢")
                 .setKind("human:neural").setPartId("head").setMaxHp(10).setFatigueCapacity(100)
                 .setRecoveryHalfLifeSeconds(20)
                 .setCapacity(TissueCapacity.newBuilder().setStrengthNewtons(0).setBurstWatts(1000).setEnduranceJoules(300)));
@@ -86,7 +86,7 @@ final class HumanAnatomy {
         }
 
         // 大脑有独立耐力，和注意组织的精力各自扣费、各自恢复。
-        body.addOrgans(OrganDefinition.newBuilder().setId("brain").setDisplayName("脑").setKind("human:brain")
+        body.addOrgans(OrganDefinition.newBuilder().setId("brain").setDisplayName("大脑").setKind("human:brain")
                 .setPartId("head").setMaxHp(20).setVolumeCapacity(100).setThroughputPerSecond(1)
                 .setEndurance(OrganEndurance.newBuilder().setEnduranceJoules(600).setMaximumWatts(20)
                         .setRecoveryHalfLifeSeconds(30))

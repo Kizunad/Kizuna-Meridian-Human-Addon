@@ -23,7 +23,7 @@ final class HumanNumbers {
                 .mapToDouble(tissue -> TissueCapabilities.available(body, tissue.id()).enduranceJoules()
                         / tissue.capacity().enduranceJoules()).min().orElse(0);
         List<String> actions = body.actions().stream().map(action -> action.definition().displayName()).toList();
-        return String.format(Locale.ROOT, "%s | 下肢余力 %.2f%% | 动作 %s | 身体版本 %d",
+        return String.format(Locale.ROOT, "%s | 腿部耐力 %.2f%% | 动作 %s | 身体版本 %d",
                 player.motion().displayName, minimumRatio * 100, actions.isEmpty() ? "无" : String.join("、", actions), body.revision());
     }
 

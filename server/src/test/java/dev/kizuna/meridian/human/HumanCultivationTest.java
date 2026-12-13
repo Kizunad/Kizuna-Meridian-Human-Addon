@@ -414,7 +414,7 @@ public class HumanCultivationTest {
         String afterClearing = stopped.getReason() + "，第 " + stopped.getLaps() + " 圈，在途 " + host.body().transits();
         assertFalse(afterClearing, stopped.getRunning());
         assertFalse(afterClearing, stopped.getAutomatic());
-        assertEquals("八脉里没有可炼的游离态，周天停下", stopped.getReason());
+        assertEquals("周天八脉里没有可炼的游离态真元，周天停下", stopped.getReason());
     }
 
     @Test

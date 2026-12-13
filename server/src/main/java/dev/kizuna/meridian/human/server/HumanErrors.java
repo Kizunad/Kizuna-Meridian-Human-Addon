@@ -16,13 +16,13 @@ public final class HumanErrors {
     public static final String INVALID_SLEEP_RULES = "人体睡觉恢复配置缺失或无效";
     public static final String INVALID_DAZE_RULES = "人体眩晕、岔气配置缺失或无效";
     public static final String INVALID_WHETSTONE_RULES = "磨石配置缺失或无效";
-    public static final String REVIVAL_MESSAGE = "大难不死，元气大伤，折损%s寿元";
+    public static final String REVIVAL_MESSAGE = "重伤复生，折损 %s 寿元";
     public static final String INVALID_TECHNIQUE_OPERATION = "功法宿主操作无效";
     public static final String TECHNIQUE_HOST_FAILED = "功法宿主请求处理失败";
     public static final String ENVIRONMENT_HOST_FAILED = "环境宿主请求处理失败";
     public static final String SAVE_FAILED = "人体世界存档写入失败，已保留待保存状态";
     public static final String ENVIRONMENT_CREDIT_FAILED = "环境待入账失败，已保留队列等待下次续窗";
-    public static final String MIDDLE_JIAO_LOCKED = "请先右键使用《炁脉札记》和中焦残卷，再打开中焦，无须看完。";
+    public static final String MIDDLE_JIAO_LOCKED = "请先右键使用《炁脉札记》和中焦残卷，再打开中焦周天，不必看完。";
     public static final String INVALID_CULTIVATION = "周天进度或人体模块配置无效";
     public static final String INVALID_PROGRESS = "身体内的修炼进度类型或版本无效";
     public static final String INVALID_DAMAGE_KIND = "人体伤害需要已知的致伤机制";
@@ -43,8 +43,8 @@ public final class HumanErrors {
     public static final String DIFFUSION_ENTRY_MISSING = "当前身体不存在指定经脉或有效摄入出口";
     public static final String INVALID_REFINE_RECIPE = "炼化配方族必须按器官种类与相态唯一，且只有一项无属性投料和一项本行产物";
     public static final String INVALID_REFINE_PROGRESS = "五脏炼化进度类型或版本无效";
-    public static final String REFINE_ORGAN_UNAVAILABLE = "本脏已伤，炼化中止";
-    public static final String REFINE_PATH_MISSING = "这具身体没有本脏与本脏经之间的通路，炼化无从取料";
+    public static final String REFINE_ORGAN_UNAVAILABLE = "对应脏器已受伤，炼化中止";
+    public static final String REFINE_PATH_MISSING = "对应脏器与所属经脉未连通，无法炼化";
     public static final String REFINE_RECIPE_MISSING = "当前境界炼不了这一脏";
     public static final String REFINE_QI_MISSING = "%s里没有可炼的%s真元";
     public static final String REFINE_BODY_MISSING = "炼化的施放者没有人体";
@@ -72,14 +72,14 @@ public final class HumanErrors {
     public static final String INVALID_MOVEMENT_TIME = "人体运动结算时间不能倒退或跨过未记录的运动切换";
     public static final String INVALID_STAMINA = "运动肌耐力或分摊费用超出可计算范围";
     public static final String INVALID_FLIGHT_TIME = "飞行时间必须是有限非负 tick";
-    public static final String BODY_MISSING = "当前玩家尚未绑定人体";
+    public static final String BODY_MISSING = "你还没有可用的身体";
     public static final String TISSUE_MISSING = "当前人体不存在此组织";
     public static final String STATUS_VIEW_REQUIRED = "身体状态视图不能为空";
     public static final String STATUS_DETAIL_DUPLICATE = "/meridian body status full 已由其他附属登记";
-    public static final String HOST_FAILED = "人体宿主结算失败，已暂停该身体";
+    public static final String HOST_FAILED = "身体状态更新失败，已暂停当前身体";
     public static final String STOP_CLEANUP_FAILED = "停服时清理玩家人体失败";
     public static final String HOST_REJECTED = "人体宿主拒绝请求";
-    public static final String HOST_RECOVERY = HOST_FAILED + "。请退出世界后重新加入以重新认领；身体数据不会重置。"
+    public static final String HOST_RECOVERY = HOST_FAILED + "。请退出世界并重进以恢复，身体数据不会丢失。"
             + "若仍失败，请保留日志联系服主。";
     public static final String INVALID_GATHERING_RESPONSE = "吐纳核心返回了无法解码的响应";
     public static final String UI_CHANNEL_MISSING = "客户端缺少必需的 Meridian UI 接收通道";
@@ -123,18 +123,18 @@ public final class HumanErrors {
     }
 
     public static String openingRejected(FailureCode code) {
-        // 公共失败码保留在消息末尾，玩家提示解释可调整的条件。
+        // 玩家提示只解释可调整的条件，不带内部失败码。
         String reason = switch (code) {
             case INSUFFICIENT_QI -> "全身内腔储量不足 80%，请继续吐纳";
-            case OPENING_BUSY -> "已有开脉任务，请先暂停当前目标";
-            case MERIDIAN_ALREADY_OPENED -> "这条经脉已经完成开拓";
+            case OPENING_BUSY -> "已有正在进行的开脉任务，请先暂停当前开脉";
+            case MERIDIAN_ALREADY_OPENED -> "这条经脉已经开脉完成";
             case OPENING_NOT_ACTIVE -> "当前没有正在运行的开脉任务";
-            case OPENING_RULE_NOT_FOUND -> "没有对应经脉的开拓规则";
-            case OPENING_REQUIREMENTS_UNMET -> "经脉承受度、脑耐力或精力未满足开脉要求";
+            case OPENING_RULE_NOT_FOUND -> "没有对应经脉的开脉规则";
+            case OPENING_REQUIREMENTS_UNMET -> "经脉承受度、脑耐力或精力未达到开脉要求";
             case MODULE_NOT_FOUND, MODULE_UNAVAILABLE, ROUTE_UNAVAILABLE -> "所需部位、器官或经脉不可用";
             default -> "开脉请求未执行";
         };
-        return reason + "（" + code + "）";
+        return reason;
     }
 
     public static IllegalStateException invalidSave(Exception cause) {

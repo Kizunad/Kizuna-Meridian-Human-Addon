@@ -55,7 +55,7 @@ final class HumanBreathingPractice {
         }
         var body = HumanTechniqueHost.effectBody(id);
         if (body == null) {
-            return Optional.of("此身无法运转这门吐纳法");
+            return Optional.of("这具身体无法修炼这门吐纳法");
         }
         body.settle(HumanTechniqueHost.nowMillis());
         var snapshot = body.snapshot();

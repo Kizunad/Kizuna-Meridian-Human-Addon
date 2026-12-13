@@ -442,7 +442,7 @@ visuals {
 }
 visuals {
   id: "organs.brain"
-  display_name: "脑"
+  display_name: "大脑"
   layer_id: "organs"
   target_kind: ORGAN
   target_id: "brain"

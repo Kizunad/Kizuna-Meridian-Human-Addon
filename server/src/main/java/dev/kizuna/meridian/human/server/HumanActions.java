@@ -22,12 +22,12 @@ final class HumanActions {
         }
         ActionDefinition walk = ActionDefinition.newBuilder().setId("human:walk").setVersion(1).setDisplayName("行走")
                 .addAllTissueIds(locomotionTissues).build();
-        ActionDefinition run = walk.toBuilder().setId("human:run").setDisplayName("跑步").build();
+        ActionDefinition run = walk.toBuilder().setId("human:run").setDisplayName("疾跑").build();
         ActionDefinition breathing = ActionDefinition.newBuilder().setId("human:breathing").setVersion(1).setDisplayName("吐纳")
                 .addTissueIds("diaphragm").addTissueIds("attention_network")
                 .addOrganIds("left_lung").addOrganIds("right_lung").build();
         ActionDefinition opening = ActionDefinition.newBuilder().setId(HumanOpening.ACTION_ID).setVersion(1)
-                .setDisplayName("开脉引导").addTissueIds("attention_network")
+                .setDisplayName("开脉").addTissueIds("attention_network")
                 .addOrganIds("brain").addOrganIds("left_lung").addOrganIds("right_lung").build();
         // 自动吐纳仍占用双肺和膈肌，释放注意组织以沿用正常精力恢复。
         ActionDefinition automaticBreathing = breathing.toBuilder().setId("human:automatic_breathing")

@@ -71,8 +71,8 @@ public final class HumanOpeningViews {
                 .mapToDouble(state -> volume(state.getLumenQi())).sum();
         double preparation = ratio(bodyOccupied, bodyCapacity * conditions.getBodyStartFraction());
         if (!running && !opened) {
-            result.addMeters(meter("preparation", "全身准备", preparation,
-                    preparation >= 1 ? METER_READY : METER_WAITING, "先通过吐纳补足全身内腔占用"));
+            result.addMeters(meter("preparation", "全身储量", preparation,
+                    preparation >= 1 ? METER_READY : METER_WAITING, "先通过吐纳补足全身经脉储量"));
         }
         MeridianOperationMeter targetProgress = targetMeter(body, rule, conditions);
         result.addMeters(targetProgress);
@@ -93,17 +93,17 @@ public final class HumanOpeningViews {
         String holdReason = "目标与全身占用满足后开始；跌破维持线会清零计时";
         if (opened) {
             holdState = METER_READY;
-            holdReason = "已完成拓宽";
+            holdReason = "开脉完成";
         } else if (adapting) {
             holdState = METER_RUNNING;
-            holdReason = "正在连续适应；保持吐纳并维持占用";
+            holdReason = "正在维持计时；保持吐纳并维持储量";
         } else if (running && !targetReady) {
-            holdReason = "目标经脉尚未达到启动占用";
+            holdReason = "目标经脉尚未达到启动储量";
         } else if (running && intakeProgress.getFraction() < 1) {
-            holdReason = "等待新的灵气摄入，连续计时已重置";
+            holdReason = "等待吸入新的灵气，维持计时已重置";
         }
-        result.addMeters(meter("hold", "连续适应", ratio(heldMillis, requiredMillis), holdState,
-                String.format(Locale.ROOT, "连续适应 %.1f / %s 秒；%s", heldMillis / MILLIS_PER_SECOND,
+        result.addMeters(meter("hold", "维持计时", ratio(heldMillis, requiredMillis), holdState,
+                String.format(Locale.ROOT, "维持计时 %.1f / %s 秒；%s", heldMillis / MILLIS_PER_SECOND,
                         targetSeconds(requiredMillis), holdReason)));
 
         // 按人体启动裁定禁用按钮；点击后核心仍会在事务内重新校验，不信任卡片。
@@ -111,24 +111,24 @@ public final class HumanOpeningViews {
         boolean canStart = !active && !opened && rejection == FailureCode.FAILURE_CODE_UNSPECIFIED;
         boolean enabled = !body.getVitality().getDead() && (running || canStart);
         String hint = "保持吐纳并等待真元沿通路汇聚";
-        String status = opened ? "已拓宽" : "准备操作";
+        String status = opened ? "经脉已通" : "等待开脉";
         if (sameTask) {
             status = switch (body.getOpeningTask().getStatus()) {
-                case OPENING_PREPARING -> targetReady ? "等待持续摄入 · 计时已重置" : "汇聚中 · 尚未计时";
-                case OPENING_HOLDING -> "正在适应";
-                case OPENING_COMPLETED -> "拓宽完成";
-                case OPENING_PAUSED -> "已暂停";
-                case OPENING_EXHAUSTED -> "余力耗尽 · 请休息";
+                case OPENING_PREPARING -> targetReady ? "请持续吐纳 · 计时已重置" : "真元汇聚中 · 暂未计时";
+                case OPENING_HOLDING -> "开脉适应中";
+                case OPENING_COMPLETED -> "开脉完成";
+                case OPENING_PAUSED -> "开脉已暂停";
+                case OPENING_EXHAUSTED -> "耐力耗尽 · 请休息";
                 case OPENING_DAMAGED -> "通路或器官受损";
-                default -> "准备操作";
+                default -> "等待开脉";
             };
         }
         if (active && !sameTask) {
             hint = "先暂停另一条经脉的操作";
             status = "其他经脉正在操作";
         } else if (!running && !opened && rejection != FailureCode.FAILURE_CODE_UNSPECIFIED) {
-            hint = rejection == FailureCode.INSUFFICIENT_QI ? "全身或目标占用尚不足，请先吐纳" : "经脉强度或前置开拓尚未满足";
-            status = rejection == FailureCode.INSUFFICIENT_QI ? "占用不足 · 先吐纳" : "开拓条件不足";
+            hint = rejection == FailureCode.INSUFFICIENT_QI ? "全身或目标经脉储量不足，请先吐纳" : "经脉承受度或前置开脉未满足";
+            status = rejection == FailureCode.INSUFFICIENT_QI ? "储量不足 · 先吐纳" : "开脉条件不足";
         }
         return result.setEnabled(enabled).setStatus(status).setHint(hint).build();
     }
@@ -143,7 +143,7 @@ public final class HumanOpeningViews {
         double occupied = volume(target.getLumenQi());
         double required = definition.getLumenVolume() * conditions.getTargetStartFraction();
         boolean ready = occupied + 1e-9 >= required;
-        String hint = ready ? "达到启动占用；维持期间门槛为目标脉 60%" : "继续汇聚真元至目标脉启动占用线";
+        String hint = ready ? "达到启动储量；维持期间需保持目标经脉 60%" : "继续聚集真元至目标经脉启动线";
         return meter("target", "目标经脉", ratio(occupied, required),
                 ready ? METER_READY : METER_WAITING, hint).toBuilder()
                 .setIncomingFraction(ratio(incoming(body, target.getId()), required)).build();
@@ -165,7 +165,7 @@ public final class HumanOpeningViews {
             }
             double required = intake.getMinimumQiPerSecond() * intake.getWindowMillis() / 1000.0;
             fraction = Math.min(fraction, ratio(received, required));
-            hints.add(String.format(Locale.ROOT, "最近 %.1f 秒摄入 %.3f / %.3f 元原始灵气",
+            hints.add(String.format(Locale.ROOT, "最近 %.1f 秒吸入 %.3f / %.3f 灵气",
                     intake.getWindowMillis() / 1000.0, received, required));
         }
         return meter("intake", "持续摄入", fraction, fraction >= 1 ? METER_READY : METER_WAITING,
@@ -183,7 +183,7 @@ public final class HumanOpeningViews {
                     .filter(organ -> organ.getId().equals(id)).findFirst().orElseThrow();
             OrganState state = body.getOrganStatesList().stream()
                     .filter(organ -> organ.getId().equals(id)).findFirst().orElseThrow();
-            label = definition.getDisplayName() + "余力";
+            label = definition.getDisplayName() + "耐力";
             double maximum = definition.getEndurance().getEnduranceJoules();
             fraction = ratio(maximum - state.getFatigueJoules(), maximum);
         } else {
@@ -192,11 +192,11 @@ public final class HumanOpeningViews {
                     .filter(tissue -> tissue.getId().equals(id)).findFirst().orElseThrow();
             TissueState state = body.getTissueStatesList().stream()
                     .filter(tissue -> tissue.getId().equals(id)).findFirst().orElseThrow();
-            label = definition.getDisplayName() + "余力";
+            label = definition.getDisplayName() + "耐力";
             fraction = ratio(definition.getFatigueCapacity() - state.getFatigue(), definition.getFatigueCapacity());
         }
         return meter("effort/" + id, label, fraction, fraction > 0 ? METER_READY : METER_BLOCKED,
-                "停用对应模块后休息恢复");
+                "停止对应动作后休息恢复");
     }
 
     private static double incoming(BodySnapshot body, String target) {

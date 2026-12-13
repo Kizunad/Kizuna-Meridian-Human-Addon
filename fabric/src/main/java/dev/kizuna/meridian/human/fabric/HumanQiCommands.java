@@ -150,13 +150,22 @@ final class HumanQiCommands {
             double capacityQi = QiDensity.displayedCapacity(definition.lumenVolume(),
                     dev.kizuna.meridian.protocol.BodyProtobuf.toInventory(state.lumenQi()));
             source.sendSuccess(() -> Component.translatable(HumanLang.QI_MERIDIAN, definition.displayName(),
-                    qi(state.lumenQi().totalQi()), qi(capacityQi), String.valueOf(state.opening().stage())), false);
+                    qi(state.lumenQi().totalQi()), qi(capacityQi), stageName(state.opening().stage())), false);
         } else {
             double transit = body.snapshot().transits().stream().mapToDouble(item -> item.cargo().totalQi()).sum();
             source.sendSuccess(() -> Component.translatable(HumanLang.QI_BODY, qi(body.snapshot().totalQi()),
                     qi(body.snapshot().lumenQiTotal()), qi(body.snapshot().wallQiTotal()), qi(transit)), false);
         }
         return 1;
+    }
+
+    private static String stageName(dev.kizuna.meridian.core.MeridianOpening.Stage stage) {
+        // 经脉开通阶段给玩家看中文，不直接显示枚举名。
+        return switch (stage) {
+            case UNOPENED -> "未通";
+            case IN_PROGRESS -> "开脉中";
+            case OPENED -> "已通";
+        };
     }
 
     private static String qi(double amount) {

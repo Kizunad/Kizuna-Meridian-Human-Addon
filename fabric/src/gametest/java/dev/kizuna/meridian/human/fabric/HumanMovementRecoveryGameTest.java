@@ -248,7 +248,7 @@ public final class HumanMovementRecoveryGameTest {
             long hints = fixture.connection.packets().stream()
                     .filter(ClientboundSystemChatPacket.class::isInstance)
                     .map(ClientboundSystemChatPacket.class::cast)
-                    .filter(packet -> packet.content().getString().contains("退出世界后重新加入"))
+                    .filter(packet -> packet.content().getString().contains("退出世界并重进"))
                     .count();
             context.assertTrue(hints == 1, "恢复提示未发送或每 tick 重复发送");
         }
