@@ -138,6 +138,7 @@ public final class HumanFabric implements ModInitializer {
         HumanGuard.initialize();
         HumanInjuryParts.initialize();
         HumanDazeWinding.initialize();
+        HumanFooting.initialize();
         HumanPracticeFacts.initialize();
         HumanControl.initialize();
         CultivationStateTrigger.register();

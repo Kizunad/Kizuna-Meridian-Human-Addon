@@ -6,6 +6,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -157,6 +158,8 @@ public final class HumanLimbStrikes {
         if (damaged) {
             if (!blocked || hit.source().is(DamageTypeTags.BYPASSES_SHIELD)) {
                 TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(hit.effect()));
+                TechniqueShoveScope.settle(actor, target, hit.strike().getShove(),
+                        TechniqueAfflictions.bodyScale(hit.effect()));
             }
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     hit.strike().getTargetStatusesList(), hit.effect(), hit.dose()));

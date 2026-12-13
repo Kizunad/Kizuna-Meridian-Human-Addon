@@ -7,6 +7,7 @@ import dev.kizuna.meridian.core.TissueCapabilities;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.Set;
 
 /** 玩家与类人生物共用的人体动作速度投影；只缓存构型索引，不保存身体状态。 */
@@ -80,6 +81,35 @@ public final class HumanLimbTempo {
         double left = minimum(body, legs.get(Side.LEFT), millis);
         double right = minimum(body, legs.get(Side.RIGHT), millis);
         return new Multipliers(arm, (left + right) / LEG_COUNT);
+    }
+
+    /**
+     * 站得多稳：两条腿各自的肌肉当下力量之和 ÷ 模板基础力量之和，取弱的那条。
+     * 伤、累、压制都让它小于 1，练出来的可以大于 1；没有腿部肌肉的构型返回空。
+     */
+    public OptionalDouble legStrength(BodySnapshot body) {
+        OptionalDouble left = strength(body, legs.get(Side.LEFT));
+        OptionalDouble right = strength(body, legs.get(Side.RIGHT));
+        if (left.isEmpty() || right.isEmpty()) {
+            return left.isPresent() ? left : right;
+        }
+        return OptionalDouble.of(Math.min(left.getAsDouble(), right.getAsDouble()));
+    }
+
+    private OptionalDouble strength(BodySnapshot body, List<Anatomy.TissueId> ids) {
+        // 和功法身体加成同一读法：可用力量之和 ÷ 模板力量之和。
+        double available = 0;
+        double base = 0;
+        for (var tissue : structure.tissues()) {
+            if (ids.contains(tissue.id())) {
+                available += TissueCapabilities.available(body, tissue.id()).strengthNewtons();
+                base += tissue.capacity().strengthNewtons();
+            }
+        }
+        if (!(base > 0) || !Double.isFinite(available)) {
+            return OptionalDouble.empty();
+        }
+        return OptionalDouble.of(available / base);
     }
 
     private static double minimum(BodySnapshot body, List<Anatomy.TissueId> ids, long millis) {
