@@ -44,11 +44,11 @@
   "meridian_tag.human.meridian_earth": "Earth Meridians",
   "meridian_tag.human.meridian_metal": "Metal Meridians",
   "meridian_tag.human.meridian_water": "Water Meridians",
-  "item.meridian_human_host.whetstone": "〔待 Gemini〕Whetstone",
-  "item.meridian_human_host.whetstone.description": "〔待 Gemini〕Hold in the off hand with an edged weapon in the main hand and keep right-click pressed to restore some durability. Each sharpening restores less, until the edge cannot take any more.",
-  "guide.meridian_human_host.whetstone.title": "〔待 Gemini〕Whetstone",
-  "guide.meridian_human_host.whetstone.how_to": "〔待 Gemini〕Three iron ingots in a row make a whetstone. Hold it in the off hand with a damaged sword or axe in the main hand and keep right-click pressed; a full stroke uses up one whetstone.",
-  "tooltip.meridian_human_host.sharpened.light": "〔待 Gemini〕The edge has been honed",
-  "tooltip.meridian_human_host.sharpened.thin": "〔待 Gemini〕The edge is wearing thin",
-  "tooltip.meridian_human_host.sharpened.worn": "〔待 Gemini〕The edge is too thin to hone any further"
+  "item.meridian_human_host.whetstone": "Whetstone",
+  "item.meridian_human_host.whetstone.description": "Hold it in your off hand with a damaged sword or axe in your main hand, and keep right-click pressed to restore some durability. Each sharpening of the same weapon restores less, until it can be sharpened no further.",
+  "guide.meridian_human_host.whetstone.title": "Whetstone",
+  "guide.meridian_human_host.whetstone.how_to": "Three iron ingots in a row make a whetstone. Hold it in your off hand with a damaged sword or axe in your main hand and keep right-click pressed; filling the bar uses up one whetstone and restores some durability. Letting go early costs and restores nothing.",
+  "tooltip.meridian_human_host.sharpened.light": "The edge has been honed",
+  "tooltip.meridian_human_host.sharpened.thin": "The edge has worn a little thin",
+  "tooltip.meridian_human_host.sharpened.worn": "The edge is too thin for a whetstone to bite any more"
 }
