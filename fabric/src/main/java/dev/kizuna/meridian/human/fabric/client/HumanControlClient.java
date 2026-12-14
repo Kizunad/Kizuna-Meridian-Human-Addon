@@ -43,11 +43,12 @@ public final class HumanControlClient implements ClientModInitializer {
             }
         });
         ClientTickEvents.START_CLIENT_TICK.register(client -> tick++);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        // 断线回调从网络线程来，换到客户端主线程再清。
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             input.reset();
             tick = 0;
             release();
-        });
+        }));
     }
 
     public static boolean active() {

@@ -40,11 +40,12 @@ public final class HumanTechniqueFeelClient implements ClientModInitializer {
             }
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> settings = TechniqueFeelSettings.load());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+        // 断线回调从网络线程来，换到客户端主线程再清。
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             settings = null;
             SwingTrails.clear();
             AnimationFeel.reset();
-        });
+        }));
     }
 
     private void impact(TechniqueImpactFeel.Impact impact) {
