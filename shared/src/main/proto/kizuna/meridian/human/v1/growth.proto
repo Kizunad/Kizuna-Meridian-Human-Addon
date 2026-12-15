@@ -1,0 +1,71 @@
+syntax = "proto3";
+package kizuna.meridian.human.v1;
+option java_package = "dev.kizuna.meridian.human.protocol.pb";
+option java_outer_classname = "HumanGrowthMessages";
+
+// 身体的永久成长账，存在 addon_progress["meridian_human:growth"]；没有这个键的旧身体等于空账。
+// 账只记「哪个对象、从哪来、长了多少、还有多少待巩固」，上限和换算比例归服务端配置，不进存档。
+message BodyGrowth {
+  int32 schema_version = 1; // 当前为 1。
+  repeated GrowthEntry entries = 2; // 同一 (对象, 来源, 来源 ID) 只有一条。
+  // 部位血量成长已经写进构型 max_hp 的点数，按部位 ID；下次写上限时只补差额，和别的临时上限效果互不覆盖。
+  map<string, double> applied_part_hp = 3;
+  // 器官容量成长已经写进构型 volume_capacity 的体积，按器官 ID；做法同 applied_part_hp，只补差额。
+  map<string, double> applied_organ_capacity = 4;
+}
+
+message GrowthEntry {
+  GrowthTarget target = 1;
+  GrowthSource source = 2;
+  string source_id = 3; // namespace:path，例如 meridian_brewing:<丹方>；训练法、功法同理。
+  double amount = 4; // 已生效的成长：肌肉与器官是比例（0.05 = +5%），部位血量与硬度是点数。
+  double pending_load = 5; // 尚未巩固的负荷，单位见配置；直接给成长的来源为 0。
+  int64 settled_millis = 6; // 身体时钟：巩固与衰减已经结算到这一刻。
+}
+
+message GrowthTarget {
+  oneof target {
+    MuscleGrowth muscle = 1;
+    OrganGrowth organ = 2;
+    string part_hp = 3; // 部位 ID
+    string part_hardness = 4; // 部位 ID
+  }
+}
+
+message MuscleGrowth {
+  string tissue_id = 1;
+  MuscleStat stat = 2;
+}
+
+enum MuscleStat {
+  MUSCLE_STAT_UNSPECIFIED = 0;
+  MUSCLE_STRENGTH = 1;
+  MUSCLE_BURST = 2;
+  MUSCLE_ENDURANCE = 3;
+}
+
+message OrganGrowth {
+  string organ_id = 1;
+  OrganStat stat = 2;
+}
+
+enum OrganStat {
+  ORGAN_STAT_UNSPECIFIED = 0;
+  ORGAN_INTAKE = 1; // 吐纳摄入倍率（肺）。
+  ORGAN_RECOVERY = 2; // 器官疲劳恢复速度（心）。
+  ORGAN_THROUGHPUT = 3; // 端口吞吐。
+  ORGAN_DETOX = 4; // 解毒（肝），由读者自己解释。
+  ORGAN_DIGESTION = 5; // 进食收益（脾），由读者自己解释。
+  ORGAN_CAPACITY = 6; // 自身真元容量（肾）：按比例写进构型的 volume_capacity，见 applied_organ_capacity。
+  ORGAN_ENDURANCE = 7; // 器官耐力：同样做功记更少疲劳，能连续做的总功按倍率变多。
+}
+
+enum GrowthSource {
+  GROWTH_SOURCE_UNSPECIFIED = 0;
+  GROWTH_SOURCE_TRAINING = 1; // 重复动作的训练法。
+  GROWTH_SOURCE_TECHNIQUE = 2; // 功法。
+  GROWTH_SOURCE_BREW = 3; // 药。
+  GROWTH_SOURCE_PILL = 4; // 丹。
+  GROWTH_SOURCE_FOOD = 5; // 食物。
+  GROWTH_SOURCE_BIRTH = 6; // 出生时按「练得更久」生成。
+}

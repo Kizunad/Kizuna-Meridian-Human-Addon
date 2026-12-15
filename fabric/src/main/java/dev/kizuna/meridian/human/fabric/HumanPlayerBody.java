@@ -17,6 +17,9 @@ import dev.kizuna.meridian.human.server.HumanCultivationNumbers;
 import dev.kizuna.meridian.human.server.HumanDamage;
 import dev.kizuna.meridian.human.server.HumanAgingRules;
 import dev.kizuna.meridian.human.server.HumanErrors;
+import dev.kizuna.meridian.human.server.HumanGrowth;
+import dev.kizuna.meridian.human.server.HumanGrowthRules;
+import dev.kizuna.meridian.human.server.HumanTraining;
 import dev.kizuna.meridian.human.server.HumanOpening;
 import dev.kizuna.meridian.human.server.HumanOrganRefining;
 import dev.kizuna.meridian.human.server.HumanRefineRecipes;
@@ -953,8 +956,71 @@ final class HumanPlayerBody {
         byte[] payload = MeridianProtocol.encodeRequest(envelope);
         ResponseEnvelope response = MeridianProtocol.decodeResponse(captureRelease(
                 () -> commands.handleActivity(TechniqueHost.CALLER_ID, payload)));
+        if (response.hasCommandCommitted()) {
+            recordTraining(request.getActivity());
+        }
         scheduleNextBoundary();
         return response;
+    }
+
+    private void recordTraining(dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity activity) {
+        // 功法这次标了 training 的做功，按训练权重表另记进成长账；权重表为空时什么也不提交。
+        if (activity.getEffortsList().stream().noneMatch(effort -> effort.getTraining())) {
+            return;
+        }
+        var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
+        var loads = HumanTraining.loads(body, activity, HumanGrowthRules.configured());
+        HumanGrowth.addLoads(body, loads,
+                        dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource.GROWTH_SOURCE_TRAINING,
+                        HumanTraining.SOURCE_ID)
+                .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+    }
+
+    boolean recordMethod(long millis, String techniqueId) {
+        // 练完一次练法：先结算到现在，再按练法表记待巩固负荷；这门功法在本身体上选不到对象就不提交。
+        millis = notBeforeResume(millis);
+        settle(millis);
+        var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
+        if (body.getVitality().getDead()) {
+            return false;
+        }
+        var loads = HumanTraining.methodLoads(body, techniqueId, HumanGrowthRules.configured());
+        var change = HumanGrowth.addLoads(body, loads,
+                dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource.GROWTH_SOURCE_TRAINING,
+                techniqueId);
+        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        return change.isPresent();
+    }
+
+    void syncGrowth(long millis) {
+        // 成长账懒结算到现在（巩固与衰减），再把部位血量成长按差额写进上限；没有成长账的身体什么也不做。
+        settle(millis);
+        var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
+        if (!body.getAddonProgressMap().containsKey(HumanGrowth.KEY) || body.getVitality().getDead()) {
+            return;
+        }
+        HumanGrowth.settle(body).ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+        var sync = HumanGrowth.partLimits(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()));
+        if (sync.isPresent() && applyGrowthHealth(millis, BodyCommand.newBuilder()
+                .setSetPartHealthLimits(sync.get().limits()))) {
+            replacePracticeProgress(sync.get().progress().getId(), sync.get().progress().getProgress());
+        }
+        // 器官容量（肾）同样按差额写；缩到装不下已存真元时框架拒绝，账不动，下次再试。
+        var capacities = HumanGrowth.organCapacities(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()));
+        if (capacities.isPresent() && applyGrowthHealth(millis, BodyCommand.newBuilder()
+                .setSetOrganCapacities(capacities.get().capacities()))) {
+            replacePracticeProgress(capacities.get().progress().getId(), capacities.get().progress().getProgress());
+        }
+    }
+
+    private boolean applyGrowthHealth(long millis, BodyCommand.Builder command) {
+        // 成长同步走可信健康入口，按当前版本提交；被拒只返回 false，不打断每分钟的结算。
+        var request = RequestEnvelope.newBuilder()
+                .setProtocolVersion(MeridianProtocol.VERSION)
+                .setRequestId(UUID.randomUUID().toString())
+                .setBodyCommand(command.setBodyId(id.value()).setExpectedRevision(snapshot().revision()))
+                .build();
+        return applyHealth(millis, request).hasCommandCommitted();
     }
 
     ResponseEnvelope applyAddonActivity(long millis, String callerId, RequestEnvelope request) {
@@ -1063,6 +1129,9 @@ final class HumanPlayerBody {
         if (response.hasFailure()) {
             throw HumanErrors.hostRejected(response.getFailure().getCode());
         }
+        // 死亡重生按配置保留成长；默认全留，不提交。
+        HumanGrowth.onDeath(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()))
+                .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
     }
 
     ResponseEnvelope applyHealth(long millis, RequestEnvelope request) {

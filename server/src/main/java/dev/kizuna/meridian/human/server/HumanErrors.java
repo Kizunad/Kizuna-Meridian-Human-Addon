@@ -25,6 +25,8 @@ public final class HumanErrors {
     public static final String MIDDLE_JIAO_LOCKED = "请先右键使用《炁脉札记》和中焦残卷，再打开中焦周天，不必看完。";
     public static final String INVALID_CULTIVATION = "周天进度或人体模块配置无效";
     public static final String INVALID_PROGRESS = "身体内的修炼进度类型或版本无效";
+    public static final String INVALID_GROWTH_RULES = "永久成长配置无效：上限、换算量、半衰期要是不小于 0 的数，硬度系数和保留比例在 0 到 1 之间";
+    public static final String INVALID_GROWTH = "永久成长账或成长请求无效";
     public static final String INVALID_DAMAGE_KIND = "人体伤害需要已知的致伤机制";
     public static final String INVALID_SPILLOVER = "人体伤害蔓延配置或剂量无效";
     public static final String SPILLOVER_LOAD_FAILED = "人体伤害蔓延配置读取失败";
@@ -49,6 +51,7 @@ public final class HumanErrors {
     public static final String REFINE_QI_MISSING = "%s里没有可炼的%s真元";
     public static final String REFINE_BODY_MISSING = "炼化的施放者没有人体";
     public static final String REFINE_END_REJECTED = "炼化收尾被身体拒绝，任务按起批窗口自行收尾";
+    public static final String TRAINING_REJECTED = "练法成长被身体拒绝，这一次不记";
 
     public static String debugRejected(FailureCode code) {
         // 调试不能跳过容量预约和身体状态，保留失败码方便定位。

@@ -70,13 +70,15 @@ public final class HumanDamage implements BodyDamageHandler {
         HealthTarget hit = DefaultBodyDamageHandler.selectHit(context);
         double protectedDamageShare = damage.getProtectedDamageShare();
         double protectedDamageMultiplier = 1 - protectedDamageShare;
+        // 部位硬度在原版护甲（宿主已先算）和本击受保护份额之后结算；硬度为 0 时乘数恰为 1，伤害不变。
+        Hardened hardened = hardened(body, hit, damage.getKind());
 
         // 部位记录总体损伤，内部账户记录不同机制的局部反应；总体 HP 不重复累加这些账户。
         var losses = new ArrayList<HpLoss>();
-        double partDamageHp = damage.getDamageHp() * protectedDamageMultiplier;
+        double partDamageHp = damage.getDamageHp() * protectedDamageMultiplier * hardened.multiplier();
         DamageSpillover spillover = partLosses(body, hit, partDamageHp, losses);
         if (hit.hasPartId() && damage.getKind() != DamageKind.CUSTOM) {
-            distributeLocalDamage(body, hit.getPartId(), damage, protectedDamageMultiplier, losses);
+            distributeLocalDamage(body, hit.getPartId(), damage, protectedDamageMultiplier, hardened, losses);
         }
 
         boolean lethal = lethal(body, losses);
@@ -87,6 +89,23 @@ public final class HumanDamage implements BodyDamageHandler {
             result.setSpillover(spillover);
         }
         return HealthProtobuf.encodeResolution(result.build());
+    }
+
+    /** 这一下部位硬度的减伤乘数，和它护哪几层（部位本身总是护）。 */
+    private record Hardened(double multiplier, Set<String> layers) {
+        double layer(String name) {
+            return layers.contains(name) ? multiplier : 1;
+        }
+    }
+
+    private static Hardened hardened(BodySnapshot body, HealthTarget hit, DamageKind kind) {
+        // 精确命中组织或器官的不算部位硬度；点数来自永久成长账。
+        var rules = HumanGrowthRules.configured().hardness();
+        if (!hit.hasPartId()) {
+            return new Hardened(1, Set.of());
+        }
+        double fraction = rules.fraction(HumanGrowth.hardness(body, hit.getPartId()), kind);
+        return new Hardened(1 - fraction, rules.layers());
     }
 
     private DamageSpillover partLosses(BodySnapshot body, HealthTarget hit, double hp, List<HpLoss> losses) {
@@ -164,7 +183,8 @@ public final class HumanDamage implements BodyDamageHandler {
     }
 
     private static void distributeLocalDamage(BodySnapshot body, String partId, DamageBody damage,
-                                              double protectedDamageMultiplier, List<HpLoss> losses) {
+                                              double protectedDamageMultiplier, Hardened hardened,
+                                              List<HpLoss> losses) {
         // 先从实际构型取得同一部位的组织；替换或移除器官后不再按旧模板 ID 分配。
         double damageHp = damage.getDamageHp();
         DamageProfile profile = profile(damage.getKind());
@@ -180,10 +200,10 @@ public final class HumanDamage implements BodyDamageHandler {
             profile = profile.through(damage.getOrganShare());
         }
         List<DamageGroup> groups = List.of(
-                new DamageGroup(skin, profile.skin(), protectedDamageMultiplier),
-                new DamageGroup(muscle, profile.muscle(), 1),
-                new DamageGroup(bone, profile.bone(), protectedDamageMultiplier),
-                new DamageGroup(organs, profile.organ(), 1));
+                new DamageGroup(skin, profile.skin(), protectedDamageMultiplier * hardened.layer("skin")),
+                new DamageGroup(muscle, profile.muscle(), hardened.layer("muscle")),
+                new DamageGroup(bone, profile.bone(), protectedDamageMultiplier * hardened.layer("bone")),
+                new DamageGroup(organs, profile.organ(), hardened.layer("organ")));
 
         // 缺少某层时只在实际存在且有配置权重的层之间重新分配；不转移到身体别处。
         double availableWeight = groups.stream()

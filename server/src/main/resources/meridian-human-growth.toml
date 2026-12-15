@@ -1,0 +1,142 @@
+# 永久成长规则（练身体）。下面的数值全部是占位，待用户定，不是平衡结论。
+# 肌肉和器官的成长是比例（0.1 = +10%），部位血量和硬度是点数。
+# cap 是这一项所有来源（训练、功法、药、丹、食物、出生）合计的总上限；各来源自己还有一份，见 [caps]。
+# load_per_growth：完整成长 1.0（或 1 点）要巩固多少负荷；训练负荷的单位是焦耳。
+# consolidation_half_life_seconds：待巩固负荷减半要多少身体秒。
+# decay_half_life_seconds：不练时已长成的部分减半要多少身体秒；0 表示不退。
+
+[targets.muscle_strength]
+cap = 0.5
+load_per_growth = 3125000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.muscle_burst]
+cap = 0.5
+load_per_growth = 3125000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.muscle_endurance]
+cap = 0.5
+load_per_growth = 3125000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.organ_intake]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.organ_recovery]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.organ_throughput]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.organ_detox]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.organ_digestion]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+# 器官容量（肾）：按比例加到器官构型的真元容量上（0.1 = 原容量 +10%），只补差额；缩到装不下已存真元时那次不写，下次再试。
+[targets.organ_capacity]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+# 器官耐力：同样做功记更少疲劳（1 + 成长 倍），能连续做的总功变多；定义里的耐力上限不变。
+[targets.organ_endurance]
+cap = 0.5
+load_per_growth = 1000000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.part_hp]
+cap = 10.0
+load_per_growth = 500000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+[targets.part_hardness]
+cap = 10.0
+load_per_growth = 500000.0
+consolidation_half_life_seconds = 600.0
+decay_half_life_seconds = 0.0
+
+# 上限怎么分（rev 428 推荐「各来源各自一份 + 总上限」）：
+# mode = "per_source"：每个来源最多占 总上限 × 它的份额，所有来源合计仍不超过总上限；
+# mode = "shared"：所有来源共用总上限，先到先得，下面的份额不起作用。
+# 份额是占总上限的比例（0~1），各来源都要写；药按设计只给临时效果，所以份额 0。数值待用户定。
+[caps]
+mode = "per_source"
+
+[caps.source_share]
+training = 1.0
+technique = 0.6
+brew = 0.0
+pill = 0.6
+food = 0.6
+birth = 0.6
+
+# 部位硬度：在原版护甲之后、分到皮/肌/骨/器官之前结算。
+# 这一下的减伤比例 = min(max_fraction, 硬度点数 × fraction_per_point × 该伤害机制的系数)。
+# 只减部位本身和 layers 里列的层；硬度为 0 时伤害和以前完全一样。
+[hardness]
+fraction_per_point = 0.02
+max_fraction = 0.5
+layers = ["skin", "bone"]
+
+[hardness.kinds]
+blunt = 1.0
+cutting = 1.0
+piercing = 0.5
+heat = 0.0
+cold = 0.0
+electric = 0.0
+corrosive = 0.0
+toxic = 0.0
+
+# 死亡重生时各项成长保留多少（1 = 全留）。
+[death]
+keep_fraction = 1.0
+
+# 训练法：功法里标了 training 的做功（马步、木人桩、空拉等）照旧长 Framework 的耐力训练，
+# 同时按这里的权重把同样的焦耳数另记进成长账，作为待巩固负荷，休息时按上面的半衰期长成。
+# 键是肌肉的用途标签，可写 strength / burst / endurance / part_hp / part_hardness（后两项记到这块肌肉所在的部位）。
+# 表为空、或标签没列出，行为和 0.1.1 一样。下面这行只是写法示例，数值待用户定：
+# [training."human:leg_muscle"]
+# strength = 0.5
+[training]
+
+# 练法：完成一次（施放走到收势，没被打断、没被拒）某门功法，就按这里给成长账记待巩固负荷，休息时按上面的半衰期长成。
+# 只认功法 ID；不在这里的功法什么也不记。每门功法下按成长类别各写一项：
+#   肌肉三项（muscle_strength / muscle_burst / muscle_endurance）写 tissue_tag，选中带这个标签的每块肌肉；
+#   部位两项（part_hp / part_hardness）写 parts，器官各项（organ_*）写 organs，列出 ID；
+#   load 是每个被选中的对象各记多少负荷，单位同上面 load_per_growth。
+# 功法所在的附属没装时，这一条只是不会触发。练法清单和数值都待用户定，下面两种是先打通用的推荐：
+
+# 蹲马步（行脚帮腿法，原地扎马 30 秒）：长两腿力量，和大腿、小腿的血量上限。
+[methods."meridian_peddler:horse_stance"]
+muscle_strength = { tissue_tag = "human:leg_muscle", load = 4500.0 }
+part_hp = { parts = ["left_thigh", "right_thigh", "left_lower_leg", "right_lower_leg"], load = 2500.0 }
+
+# 打木桩（袖手拳，对着木人桩、原木、干草块或假人打 30 秒）：长两臂爆发，和前臂、手的硬度。
+[methods."meridian_villager:dummy_drill"]
+muscle_burst = { tissue_tag = "human:arm_muscle", load = 4500.0 }
+part_hardness = { parts = ["left_forearm", "right_forearm", "left_hand", "right_hand"], load = 2500.0 }

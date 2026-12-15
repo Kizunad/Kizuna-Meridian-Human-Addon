@@ -10,6 +10,7 @@ import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.Environment
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.EnvironmentHostResponse;
 import dev.kizuna.meridian.human.server.HumanContent;
 import dev.kizuna.meridian.human.server.HumanDamage;
+import dev.kizuna.meridian.human.server.HumanGrowthRules;
 import dev.kizuna.meridian.human.server.HumanBreathingRules;
 import dev.kizuna.meridian.human.server.HumanCultivationRules;
 import dev.kizuna.meridian.human.server.HumanDamageRules;
@@ -123,6 +124,7 @@ public final class HumanFabric implements ModInitializer {
         HumanAgingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanAgingRules.FILE_NAME));
         HumanSleepRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanSleepRules.FILE_NAME));
+        HumanGrowthRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanGrowthRules.FILE_NAME));
         HumanDazeRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanDazeRules.FILE_NAME));
         HumanWhetstoneRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanWhetstoneRules.FILE_NAME));
@@ -146,6 +148,7 @@ public final class HumanFabric implements ModInitializer {
         HumanStaggerAnimation.initialize();
         HumanTempo.initialize();
         HumanOrganRefineHost.initialize();
+        HumanTrainingHost.initialize();
         HumanBreathingPractice.initialize(() -> activeServer);
         BasicBreathingGrant.CHANGED.register(this::refreshBasicBreathing);
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
@@ -899,6 +902,8 @@ public final class HumanFabric implements ModInitializer {
         resetGathering(player);
     }
 
+    private static final int GROWTH_SYNC_TICKS = 1200;
+
     private void tick(MinecraftServer server) {
         // 每 tick 只采样位置并检查边界；身体纯计算在动作切换、每秒负载或已有事件时执行。
         if (state == null) {
@@ -943,6 +948,10 @@ public final class HumanFabric implements ModInitializer {
                         && bodyViewDue(id, server.getTickCount())) {
                     var projection = dev.kizuna.meridian.human.server.HumanCultivation.bodyView(body.snapshot());
                     publishBodyView(player, projection);
+                }
+                // 永久成长每分钟懒结算一次（巩固、部位上限同步）；没有成长账的身体直接跳过。
+                if (server.getTickCount() % GROWTH_SYNC_TICKS == 0) {
+                    body.syncGrowth(millis);
                 }
                 // 修炼进度每秒按身体现状判断一次。
                 if (server.getTickCount() % SharedConstants.TICKS_PER_SECOND == 0) {
