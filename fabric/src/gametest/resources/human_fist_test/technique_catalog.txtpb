@@ -22,6 +22,14 @@ volumes {
   scroll_item: false
 }
 
+volumes {
+  id: "human_fist_test:probe"
+  book_id: "human_fist_test:fist"
+  display_name: "选经探针"
+  techniques { id: "human_fist_test:cleave_probe" version: 1 }
+  scroll_item: false
+}
+
 definitions {
   id: "human_fist_test:front"
   version: 1
@@ -209,4 +217,36 @@ definitions {
       dedup_group: "both"
     }
   }
+}
+
+# 照抄万门一斩「劈」的槽位与费用：手经 1–6 条、须已开脉，游离态任意属性 8 元均摊。只测起手扣费，不出招。
+definitions {
+  id: "human_fist_test:cleave_probe"
+  version: 1
+  category: ATTACK
+  minimum_realm: WANDERING_QI
+  slots {
+    id: "hand_meridians"
+    module: MERIDIAN
+    tags: "human:hand_meridian"
+    minimum_count: 1
+    maximum_count: 6
+    require_opened: true
+  }
+  cost {
+    qi {
+      slot_id: "hand_meridians"
+      matching: ANY_ATTRIBUTE_AT_LEAST_PHASE
+      phase: FREE
+      amount { value: 8 unit: QI }
+      distribution: EVEN
+    }
+  }
+  phases {
+    warmup_millis: 100
+    active_millis: 0
+    recovery_millis: 100
+    interruptible_by_damage: false
+  }
+  cooldown_millis: 1000
 }

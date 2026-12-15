@@ -50,6 +50,7 @@
       "dev.kizuna.meridian.human.fabric.HumanPlacementGameTest",
       "dev.kizuna.meridian.human.fabric.HumanTimingGameTest",
       "dev.kizuna.meridian.human.fabric.HumanFistGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanStarvedMeridianGameTest",
       "dev.kizuna.meridian.human.fabric.HumanFistAimAssistGameTest",
       "dev.kizuna.meridian.human.fabric.HumanReplacedPlayerGameTest",
       "dev.kizuna.meridian.human.fabric.HumanCultivationAdvancementGameTest",
