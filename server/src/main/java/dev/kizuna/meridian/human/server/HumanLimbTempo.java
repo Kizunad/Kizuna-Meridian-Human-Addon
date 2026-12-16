@@ -96,6 +96,19 @@ public final class HumanLimbTempo {
         return OptionalDouble.of(Math.min(left.getAsDouble(), right.getAsDouble()));
     }
 
+    /**
+     * 两条臂多有劲：两条臂各自的肌肉当下力量之和 ÷ 模板基础力量之和，取弱的那条。读法同 {@link #legStrength}；
+     * 没有臂部肌肉的构型返回空。
+     */
+    public OptionalDouble armStrength(BodySnapshot body) {
+        OptionalDouble left = strength(body, arms.get(Side.LEFT));
+        OptionalDouble right = strength(body, arms.get(Side.RIGHT));
+        if (left.isEmpty() || right.isEmpty()) {
+            return left.isPresent() ? left : right;
+        }
+        return OptionalDouble.of(Math.min(left.getAsDouble(), right.getAsDouble()));
+    }
+
     private OptionalDouble strength(BodySnapshot body, List<Anatomy.TissueId> ids) {
         // 和功法身体加成同一读法：可用力量之和 ÷ 模板力量之和。
         double available = 0;

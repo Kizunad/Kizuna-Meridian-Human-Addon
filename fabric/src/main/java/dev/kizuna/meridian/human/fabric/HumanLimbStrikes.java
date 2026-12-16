@@ -4,14 +4,17 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueExploitScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Exploit;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrikeIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundCue;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeFacing;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeShape;
@@ -144,13 +147,18 @@ public final class HumanLimbStrikes {
 
     private void hitTarget(Hit unscaled, LivingEntity target) {
         // 盾挡只影响伤害是否成功，不吞掉声明的被挡击退；只有真正受伤才播命中声音；打中和被挡回报给功法服务。
+        // 接续的条件在一切结算之前读，这一下自己挂的东西不算；写了不被盾挡的先把盾放下。
+        Optional<Exploit> exploit = TechniqueExploitScope.active(target, unscaled.strike().hasExploit(),
+                unscaled.strike().getExploit());
+        TechniqueExploitScope.lowerShield(target, exploit);
         boolean blocked = target.isBlocking() && facesAttacker(target);
         // 时机要在扣血前判：受击硬直会先把对方的起手打断。加重乘在剂量上，后面的击退、状态都按加重后的算。
         TechniqueTimingScope.Judgement judgement = TechniqueTimingScope.judge(target, unscaled.strike().getTiming());
-        Hit hit = unscaled.scaled(judgement.doseMultiplier());
+        Hit hit = unscaled.scaled(judgement.doseMultiplier() * TechniqueExploitScope.doseMultiplier(exploit));
+        Placement placement = TechniqueExploitScope.placement(hit.strike().getPlacement(), exploit);
         boolean damaged = HumanDazeWinding.during(hit.effect(), () -> TechniqueTimingScope.during(target,
                 hit.source(), judgement, () -> TechniquePlacementScope.land(actor, target, hit.source(),
-                        hit.strike().getPlacement(), () -> damage(hit, target, blocked))));
+                        placement, () -> damage(hit, target, blocked))));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
@@ -158,11 +166,14 @@ public final class HumanLimbStrikes {
         if (damaged) {
             if (!blocked || hit.source().is(DamageTypeTags.BYPASSES_SHIELD)) {
                 TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(hit.effect()));
-                TechniqueShoveScope.settle(actor, target, hit.strike().getShove(),
+                TechniqueShoveScope.settle(actor, target, TechniqueExploitScope.shove(hit.strike().getShove(), exploit),
                         TechniqueAfflictions.bodyScale(hit.effect()));
             }
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     hit.strike().getTargetStatusesList(), hit.effect(), hit.dose()));
+            if (!blocked || hit.source().is(DamageTypeTags.BYPASSES_SHIELD)) {
+                TechniqueExploitScope.settle(actor, target, exploit, hit.effect(), hit.dose());
+            }
             TechniqueSounds.playAll(actor, target, hit.hitSounds());
             report(hit.effect(), target, StrikeOutcome.HIT);
             if (hit.strike().getDisarm()) {

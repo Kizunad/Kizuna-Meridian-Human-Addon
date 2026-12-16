@@ -23,6 +23,7 @@
       "dev.kizuna.meridian.human.fabric.HumanTechniqueFactsGameTest",
       "dev.kizuna.meridian.human.fabric.HumanSpilloverRegistrationGameTest",
       "dev.kizuna.meridian.human.fabric.HumanGuardGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanExploitGameTest",
       "dev.kizuna.meridian.human.fabric.HumanInnerVisionGameTest",
       "dev.kizuna.meridian.human.fabric.HumanRevivalGameTest",
       "dev.kizuna.meridian.human.fabric.HumanHintsGameTest",
