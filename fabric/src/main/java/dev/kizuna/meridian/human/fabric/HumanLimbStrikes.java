@@ -156,9 +156,11 @@ public final class HumanLimbStrikes {
         TechniqueTimingScope.Judgement judgement = TechniqueTimingScope.judge(target, unscaled.strike().getTiming());
         Hit hit = unscaled.scaled(judgement.doseMultiplier() * TechniqueExploitScope.doseMultiplier(exploit));
         Placement placement = TechniqueExploitScope.placement(hit.strike().getPlacement(), exploit);
+        // 扣血套在时机、接续两层里：命中提示据此标截击、加重，接续加了剂量的也响加重那一声。
         boolean damaged = HumanDazeWinding.during(hit.effect(), () -> TechniqueTimingScope.during(target,
-                hit.source(), judgement, () -> TechniquePlacementScope.land(actor, target, hit.source(),
-                        placement, () -> damage(hit, target, blocked))));
+                hit.source(), judgement, () -> TechniqueExploitScope.during(target, hit.source(), exploit,
+                        () -> TechniquePlacementScope.land(actor, target, hit.source(),
+                                placement, () -> damage(hit, target, blocked)))));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
