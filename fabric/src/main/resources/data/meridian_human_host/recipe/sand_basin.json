@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "TNT",
+    "TST"
+  ],
+  "key": {
+    "T": "minecraft:terracotta",
+    "N": "minecraft:iron_nugget",
+    "S": "minecraft:sand"
+  },
+  "result": {
+    "id": "meridian_human_host:sand_basin",
+    "count": 1
+  }
+}

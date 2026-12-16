@@ -155,6 +155,9 @@ public final class HumanFabric implements ModInitializer {
         HumanTempo.initialize();
         HumanOrganRefineHost.initialize();
         HumanTrainingHost.initialize();
+        HumanTimedMethods.initialize();
+        HumanTrainingProps.initialize();
+        HumanTrainingDrills.initialize(() -> activeServer);
         HumanBreathingPractice.initialize(() -> activeServer);
         BasicBreathingGrant.CHANGED.register(this::refreshBasicBreathing);
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
@@ -265,6 +268,7 @@ public final class HumanFabric implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.addPhaseOrdering(Event.DEFAULT_PHASE, DISCONNECT_CLEANUP);
         ServerPlayConnectionEvents.DISCONNECT.register(DISCONNECT_CLEANUP, (handler, server) -> {
             HumanTechniqueHost.beforeUnload(handler.player);
+            HumanTimedMethods.forget(handler.player.getUUID());
             leave(handler.player, server);
         });
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register(

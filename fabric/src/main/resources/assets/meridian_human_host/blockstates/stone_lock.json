@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "meridian_human_host:block/stone_lock"
+    },
+    "facing=east": {
+      "model": "meridian_human_host:block/stone_lock",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "meridian_human_host:block/stone_lock",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "meridian_human_host:block/stone_lock",
+      "y": 270
+    }
+  }
+}

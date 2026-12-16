@@ -31,8 +31,9 @@ public final class HumanGrowthGameTest {
         try (var fixture = new HumanTechniqueTestPlayer(context)) {
             HumanPlayerBody body = fixture.body();
             long now = now(fixture.player);
-            context.assertFalse(body.recordMethod(now, "meridian_peddler:snap_kick"), "不是练法的功法也记了账");
-            context.assertTrue(body.recordMethod(now, HORSE_STANCE), "练完蹲马步没有记账");
+            context.assertFalse(body.recordMethod(now, "meridian_peddler:snap_kick", body.methodReadiness()),
+                    "不是练法的功法也记了账");
+            context.assertTrue(body.recordMethod(now, HORSE_STANCE, body.methodReadiness()), "练完蹲马步没有记账");
             var ledger = HumanGrowth.read(BodyProtobuf.toMessage(body.snapshot()));
             context.assertTrue(ledger.getEntriesCount() == 10, "蹲马步该记 10 条，实际 " + ledger.getEntriesCount());
             context.assertTrue(ledger.getEntriesList().stream().allMatch(entry -> entry.getPendingLoad() > 0

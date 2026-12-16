@@ -12,6 +12,15 @@ message BodyGrowth {
   map<string, double> applied_part_hp = 3;
   // 器官容量成长已经写进构型 volume_capacity 的体积，按器官 ID；做法同 applied_part_hp，只补差额。
   map<string, double> applied_organ_capacity = 4;
+  // 按时长记份的日常练法（闭气潜水、尝毒等）当天已经记了几份，按练法 ID；跨了游戏日就从 0 重数。
+  // 旧存档没有这项，等于当天一份都没记。
+  map<string, DailyShares> daily_shares = 5;
+}
+
+// 一门日常练法在某个游戏日记过的份数，用来做当天的递减和封顶。
+message DailyShares {
+  int64 day = 1; // 游戏日号（世界时间 ÷ 24000）。
+  int32 count = 2;
 }
 
 message GrowthEntry {

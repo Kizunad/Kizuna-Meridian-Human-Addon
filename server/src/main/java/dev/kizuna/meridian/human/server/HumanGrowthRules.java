@@ -86,11 +86,55 @@ public final class HumanGrowthRules {
 
     /**
      * 练法里的一项：完成一次功法给哪一类成长记多少待巩固负荷。
-     * 肌肉三项按组织标签选肌肉，部位两项按部位 ID，器官各项按器官 ID；每个被选中的对象各记一份 load。
+     * 肌肉三项按组织标签（tissueTag）或组织 ID（ids）选肌肉，部位两项按部位 ID，器官各项按器官 ID；
+     * 每个被选中的对象各记一份 load。
      */
     public record MethodGrant(Kind kind, String tissueTag, java.util.List<String> ids, double load) {
         public MethodGrant {
             ids = java.util.List.copyOf(ids);
+        }
+    }
+
+    /** 伤处怎么算：低于门槛一刀切记 0，或按血量比例渐变打折。 */
+    public enum InjuryMode { CUTOFF, SCALED }
+
+    /**
+     * 练法的身体规则：越累长得越少、伤处不长（或少长）。
+     * 疲劳按起式那一刻算；全累时系数 = 1 − fatigueWeight。伤处按收势那一刻的血量比例算。
+     */
+    public record MethodBody(double fatigueWeight, InjuryMode injuryMode, double injuredBelow) {
+        /** 默认值，旧配置文件没有这一节时用；待用户定。 */
+        public static final MethodBody DEFAULTS = new MethodBody(0.8, InjuryMode.CUTOFF, 0.75);
+
+        /** 疲劳比例（0 = 不累，1 = 全累）对应的成长系数。 */
+        public double freshness(double fatigueFraction) {
+            return 1 - fatigueWeight * Math.clamp(fatigueFraction, 0, 1);
+        }
+
+        /** 血量比例（1 = 满）对应的成长系数：一刀切时低于门槛记 0；渐变时满血 1、门槛处及以下 0，中间按比例。 */
+        public double health(double hpFraction) {
+            double fraction = Math.clamp(hpFraction, 0, 1);
+            if (injuryMode == InjuryMode.CUTOFF) {
+                return fraction < injuredBelow ? 0 : 1;
+            }
+            if (injuredBelow >= 1) {
+                return fraction >= 1 ? 1 : 0;
+            }
+            return Math.clamp((fraction - injuredBelow) / (1 - injuredBelow), 0, 1);
+        }
+    }
+
+    /**
+     * 按时长记份的练法（吐纳、闭气潜水、尝毒）：每做满 seconds 秒记一份练法表里的负荷；
+     * 同一游戏日第 n 份（从 0 数）乘 decay^n，当天记满 dailyCap 份后不再记（0 = 不封顶）。
+     */
+    public record Timed(double seconds, double decay, int dailyCap) {
+        /** 当天已经记过 count 份时，下一份的系数；封顶后为 0。 */
+        public double share(int count) {
+            if (dailyCap > 0 && count >= dailyCap) {
+                return 0;
+            }
+            return Math.pow(decay, count);
         }
     }
 
@@ -103,10 +147,13 @@ public final class HumanGrowthRules {
     private final double deathKeepFraction;
     private final Map<String, TrainingWeights> training;
     private final Map<String, java.util.List<MethodGrant>> methods;
+    private final MethodBody methodBody;
+    private final Map<String, Timed> timed;
 
     private HumanGrowthRules(Map<Kind, Target> targets, CapMode capMode, Map<GrowthSource, Double> sourceShares,
                              Hardness hardness, double deathKeepFraction, Map<String, TrainingWeights> training,
-                             Map<String, java.util.List<MethodGrant>> methods) {
+                             Map<String, java.util.List<MethodGrant>> methods, MethodBody methodBody,
+                             Map<String, Timed> timed) {
         // 规则只读，一次事务中途不会读到改过的值。
         this.targets = Map.copyOf(targets);
         this.capMode = capMode;
@@ -115,6 +162,18 @@ public final class HumanGrowthRules {
         this.deathKeepFraction = deathKeepFraction;
         this.training = Map.copyOf(training);
         this.methods = Map.copyOf(methods);
+        this.methodBody = methodBody;
+        this.timed = Map.copyOf(timed);
+    }
+
+    /** 练法的身体规则（疲劳、伤处）。 */
+    public MethodBody methodBody() {
+        return methodBody;
+    }
+
+    /** 按时长记份的练法节奏；不是这类练法时返回空。 */
+    public java.util.Optional<Timed> timed(String methodId) {
+        return java.util.Optional.ofNullable(timed.get(methodId));
     }
 
     /** 按功法 ID 查练法；这门功法不是练法时返回空表。 */
@@ -194,7 +253,54 @@ public final class HumanGrowthRules {
         }
         return new HumanGrowthRules(targets, capMode(caps), sourceShares(caps), hardness(hardnessTable),
                 fraction(death, "keep_fraction"), training(parsed.getTable("training")),
-                methods(parsed.getTable("methods")));
+                methods(parsed.getTable("methods")), methodBody(parsed.getTable("method_body")),
+                timed(parsed.getTable("timed")));
+    }
+
+    private static MethodBody methodBody(TomlTable table) {
+        // 这一节可以不写，用默认值；写了就三项都要写对。
+        if (table == null) {
+            return MethodBody.DEFAULTS;
+        }
+        for (String key : table.keySet()) {
+            if (!Set.of("fatigue_weight", "injury_mode", "injured_below").contains(key)) {
+                throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+            }
+        }
+        if (!(table.get("injury_mode") instanceof String name)) {
+            throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+        }
+        InjuryMode mode = switch (name) {
+            case "cutoff" -> InjuryMode.CUTOFF;
+            case "scaled" -> InjuryMode.SCALED;
+            default -> throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+        };
+        return new MethodBody(fraction(table, "fatigue_weight"), mode, fraction(table, "injured_below"));
+    }
+
+    private static Map<String, Timed> timed(TomlTable table) {
+        // 这一节可以整节不写（没有按时长记份的练法）；每门写 seconds，decay 缺省 1（不递减），daily_cap 缺省 0（不封顶）。
+        if (table == null) {
+            return Map.of();
+        }
+        var result = new java.util.HashMap<String, Timed>();
+        for (String id : table.keySet()) {
+            if (!(table.get(java.util.List.of(id)) instanceof TomlTable rhythm) || !id.contains(":")) {
+                throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+            }
+            for (String key : rhythm.keySet()) {
+                if (!Set.of("seconds", "decay", "daily_cap").contains(key)) {
+                    throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+                }
+            }
+            double cap = optional(rhythm, "daily_cap");
+            if (cap != Math.rint(cap) || cap > Integer.MAX_VALUE) {
+                throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+            }
+            double decay = rhythm.get("decay") == null ? 1 : fraction(rhythm, "decay");
+            result.put(id, new Timed(positive(rhythm, "seconds"), decay, (int) cap));
+        }
+        return result;
     }
 
     private static CapMode capMode(TomlTable caps) {
@@ -274,23 +380,38 @@ public final class HumanGrowthRules {
     }
 
     private static MethodGrant methodGrant(Kind kind, TomlTable grant) {
-        // 肌肉写 tissue_tag；部位写 parts；器官写 organs。多写、少写或写错类型都拒绝。
+        // 肌肉写 tissue_tag 和/或 tissues（直接列组织 ID，给胸大肌这类没有用途标签的肌肉）；部位写 parts；器官写 organs。
+        // 多写、少写或写错类型都拒绝。
         boolean muscle = kind == Kind.MUSCLE_STRENGTH || kind == Kind.MUSCLE_BURST || kind == Kind.MUSCLE_ENDURANCE;
         boolean part = kind == Kind.PART_HP || kind == Kind.PART_HARDNESS;
-        String selector = muscle ? "tissue_tag" : part ? "parts" : "organs";
+        Set<String> allowed = muscle ? Set.of("load", "tissue_tag", "tissues")
+                : Set.of("load", part ? "parts" : "organs");
         for (String key : grant.keySet()) {
-            if (!key.equals("load") && !key.equals(selector)) {
+            if (!allowed.contains(key)) {
                 throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
             }
         }
         double load = positive(grant, "load");
-        if (muscle) {
-            if (!(grant.get("tissue_tag") instanceof String tag) || !tag.contains(":")) {
+        if (!muscle) {
+            return new MethodGrant(kind, "", ids(grant, part ? "parts" : "organs"), load);
+        }
+        String tag = "";
+        if (grant.get("tissue_tag") != null) {
+            if (!(grant.get("tissue_tag") instanceof String value) || !value.contains(":")) {
                 throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
             }
-            return new MethodGrant(kind, tag, java.util.List.of(), load);
+            tag = value;
         }
-        if (!(grant.get(selector) instanceof TomlArray array) || array.isEmpty()) {
+        var tissues = grant.get("tissues") == null ? java.util.List.<String>of() : ids(grant, "tissues");
+        if (tag.isEmpty() && tissues.isEmpty()) {
+            throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+        }
+        return new MethodGrant(kind, tag, tissues, load);
+    }
+
+    private static java.util.List<String> ids(TomlTable grant, String key) {
+        // 非空、不重复的 ID 列表。
+        if (!(grant.get(key) instanceof TomlArray array) || array.isEmpty()) {
             throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
         }
         var ids = new java.util.ArrayList<String>();
@@ -300,7 +421,7 @@ public final class HumanGrowthRules {
             }
             ids.add(id);
         }
-        return new MethodGrant(kind, "", ids, load);
+        return ids;
     }
 
     private static double optional(TomlTable table, String key) {

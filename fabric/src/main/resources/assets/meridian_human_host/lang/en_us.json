@@ -50,5 +50,9 @@
   "guide.meridian_human_host.whetstone.how_to": "Three iron ingots in a row make a whetstone. Hold it in your off hand with a damaged sword or axe in your main hand and keep right-click pressed; filling the bar uses up one whetstone and restores some durability. Letting go early costs and restores nothing.",
   "tooltip.meridian_human_host.sharpened.light": "The edge has been honed",
   "tooltip.meridian_human_host.sharpened.thin": "The edge has worn a little thin",
-  "tooltip.meridian_human_host.sharpened.worn": "The edge is too thin for a whetstone to bite any more"
+  "tooltip.meridian_human_host.sharpened.worn": "The edge is too thin for a whetstone to bite any more",
+  "block.meridian_human_host.stone_lock": "Stone Lock",
+  "block.meridian_human_host.sand_basin": "Iron Sand Basin",
+  "message.meridian_human_host.stone_lock_lift.no_lock": "Hold a stone lock in your main hand",
+  "message.meridian_human_host.sand_palm.no_basin": "Stand facing an iron sand basin"
 }

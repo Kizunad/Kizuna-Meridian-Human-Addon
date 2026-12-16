@@ -50,5 +50,9 @@
   "guide.meridian_human_host.whetstone.how_to": "三块铁锭横排一行合成磨石。副手拿磨石、主手拿受损的剑或斧，按住右键打磨，读条读满用掉一块磨石并补回部分耐久，中途松手既不补也不耗。",
   "tooltip.meridian_human_host.sharpened.light": "刃口磨过",
   "tooltip.meridian_human_host.sharpened.thin": "刃已磨薄了些",
-  "tooltip.meridian_human_host.sharpened.worn": "刃已磨得太薄，磨石再也吃不上劲"
+  "tooltip.meridian_human_host.sharpened.worn": "刃已磨得太薄，磨石再也吃不上劲",
+  "block.meridian_human_host.stone_lock": "石锁",
+  "block.meridian_human_host.sand_basin": "铁砂盆",
+  "message.meridian_human_host.stone_lock_lift.no_lock": "要把石锁拿在主手",
+  "message.meridian_human_host.sand_palm.no_basin": "要站在砂盆跟前、面朝砂盆"
 }

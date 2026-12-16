@@ -8,6 +8,7 @@ import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.OrganStat;
 import dev.kizuna.meridian.protocol.pb.ActivityMessages.ActivityEffort;
 import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.OrganDefinition;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.TissueDefinition;
 
 import java.util.ArrayList;
@@ -54,11 +55,48 @@ public final class HumanTraining {
         return result;
     }
 
+    /** 起式那一刻各组织、器官的疲劳比例（0 = 不累，1 = 全累），收势时拿来给这次练法打折。 */
+    public record Readiness(Map<String, Double> tissueFatigue, Map<String, Double> organFatigue) {
+        public Readiness {
+            tissueFatigue = Map.copyOf(tissueFatigue);
+            organFatigue = Map.copyOf(organFatigue);
+        }
+    }
+
+    /** 量一下这具身体现在各组织、器官有多累；没有疲劳上限的组织（皮、骨）和没有耐力的器官不记。 */
+    public static Readiness readiness(BodySnapshot body) {
+        var tissues = new java.util.HashMap<String, Double>();
+        for (TissueDefinition tissue : body.getStructure().getTissuesList()) {
+            if (tissue.getFatigueCapacity() > 0) {
+                double fatigue = body.getTissueStatesList().stream().filter(state -> state.getId().equals(tissue.getId()))
+                        .findFirst().map(state -> state.getFatigue()).orElse(0.0);
+                tissues.put(tissue.getId(), fatigue / tissue.getFatigueCapacity());
+            }
+        }
+        var organs = new java.util.HashMap<String, Double>();
+        for (OrganDefinition organ : body.getStructure().getOrgansList()) {
+            double capacity = organ.getEndurance().getEnduranceJoules();
+            if (capacity > 0) {
+                double fatigue = body.getOrganStatesList().stream().filter(state -> state.getId().equals(organ.getId()))
+                        .findFirst().map(state -> state.getFatigueJoules()).orElse(0.0);
+                organs.put(organ.getId(), fatigue / capacity);
+            }
+        }
+        return new Readiness(tissues, organs);
+    }
+
+    /** 同下，疲劳按这具身体现在的样子量（没有起式快照的调用方用）。 */
+    public static List<HumanGrowth.Load> methodLoads(BodySnapshot body, String techniqueId, HumanGrowthRules rules) {
+        return methodLoads(body, techniqueId, rules, readiness(body));
+    }
+
     /**
      * 练法：完成一次某门功法，按练法表给选中的肌肉、部位或器官各记一份待巩固负荷。
-     * 这门功法不是练法、或选中的对象在这具身体上不存在时，那一项不记。
+     * 每一项再按身体规则打折：起式时越累记得越少（before），收势时伤着的部位、组织、器官不记或少记（body）。
+     * 这门功法不是练法、或选中的对象在这具身体上不存在、或打折到 0 时，那一项不记。
      */
-    public static List<HumanGrowth.Load> methodLoads(BodySnapshot body, String techniqueId, HumanGrowthRules rules) {
+    public static List<HumanGrowth.Load> methodLoads(BodySnapshot body, String techniqueId, HumanGrowthRules rules,
+                                                     Readiness before) {
         var merged = new LinkedHashMap<GrowthTarget, Double>();
         for (HumanGrowthRules.MethodGrant grant : rules.method(techniqueId)) {
             switch (grant.kind()) {
@@ -69,7 +107,9 @@ public final class HumanTraining {
                         default -> MuscleStat.MUSCLE_ENDURANCE;
                     };
                     body.getStructure().getTissuesList().stream()
-                            .filter(tissue -> tissue.getTagsList().contains(grant.tissueTag()))
+                            .filter(tissue -> (!grant.tissueTag().isEmpty()
+                                    && tissue.getTagsList().contains(grant.tissueTag()))
+                                    || grant.ids().contains(tissue.getId()))
                             .forEach(tissue -> put(merged, muscle(tissue, stat), grant.load()));
                 }
                 case PART_HP, PART_HARDNESS -> grant.ids().stream()
@@ -85,9 +125,69 @@ public final class HumanTraining {
         }
         var result = new ArrayList<HumanGrowth.Load>();
         for (Map.Entry<GrowthTarget, Double> entry : merged.entrySet()) {
-            result.add(new HumanGrowth.Load(entry.getKey(), entry.getValue()));
+            double load = entry.getValue() * factor(body, entry.getKey(), rules.methodBody(), before);
+            if (load > 0) {
+                result.add(new HumanGrowth.Load(entry.getKey(), load));
+            }
         }
         return result;
+    }
+
+    private static double factor(BodySnapshot body, GrowthTarget target, HumanGrowthRules.MethodBody rules,
+                                 Readiness before) {
+        // 肌肉看自己累不累、自己和所在部位伤没伤；部位看部位上各块肌肉平均累不累、部位伤没伤；器官同理看器官。
+        return switch (target.getTargetCase()) {
+            case MUSCLE -> {
+                var tissue = tissue(body, target.getMuscle().getTissueId());
+                yield rules.freshness(before.tissueFatigue().getOrDefault(tissue.getId(), 0.0))
+                        * rules.health(tissueHp(body, tissue)) * rules.health(partHp(body, tissue.getPartId()));
+            }
+            case PART_HP, PART_HARDNESS -> {
+                String part = target.hasPartHp() ? target.getPartHp() : target.getPartHardness();
+                double fatigue = body.getStructure().getTissuesList().stream()
+                        .filter(tissue -> tissue.getPartId().equals(part)
+                                && before.tissueFatigue().containsKey(tissue.getId()))
+                        .mapToDouble(tissue -> before.tissueFatigue().get(tissue.getId())).average().orElse(0);
+                yield rules.freshness(fatigue) * rules.health(partHp(body, part));
+            }
+            case ORGAN -> {
+                var organ = body.getStructure().getOrgansList().stream()
+                        .filter(item -> item.getId().equals(target.getOrgan().getOrganId())).findFirst().orElseThrow();
+                double hp = body.getOrganStatesList().stream().filter(state -> state.getId().equals(organ.getId()))
+                        .findFirst().filter(state -> state.hasHp()).map(state -> state.getHp())
+                        .orElse(organ.getMaxHp());
+                yield rules.freshness(before.organFatigue().getOrDefault(organ.getId(), 0.0))
+                        * rules.health(ratio(hp, organ.getMaxHp())) * rules.health(partHp(body, organ.getPartId()));
+            }
+            case TARGET_NOT_SET -> 0;
+        };
+    }
+
+    private static TissueDefinition tissue(BodySnapshot body, String id) {
+        return body.getStructure().getTissuesList().stream().filter(item -> item.getId().equals(id)).findFirst()
+                .orElseThrow();
+    }
+
+    private static double tissueHp(BodySnapshot body, TissueDefinition tissue) {
+        // 状态里没写血量的组织是满的。
+        double hp = body.getTissueStatesList().stream().filter(state -> state.getId().equals(tissue.getId()))
+                .findFirst().filter(state -> state.hasHp()).map(state -> state.getHp()).orElse(tissue.getMaxHp());
+        return ratio(hp, tissue.getMaxHp());
+    }
+
+    private static double partHp(BodySnapshot body, String partId) {
+        // 部位血量比例；构型里找不到这个部位或上限为 0 时当作满的。
+        var part = body.getStructure().getPartsList().stream().filter(item -> item.getId().equals(partId)).findFirst();
+        if (part.isEmpty()) {
+            return 1;
+        }
+        double hp = body.getPartStatesList().stream().filter(state -> state.getId().equals(partId)).findFirst()
+                .filter(state -> state.hasHp()).map(state -> state.getHp()).orElse(part.get().getMaxHp());
+        return ratio(hp, part.get().getMaxHp());
+    }
+
+    private static double ratio(double hp, double max) {
+        return max > 0 ? hp / max : 1;
     }
 
     private static OrganStat organStat(HumanGrowthRules.Kind kind) {

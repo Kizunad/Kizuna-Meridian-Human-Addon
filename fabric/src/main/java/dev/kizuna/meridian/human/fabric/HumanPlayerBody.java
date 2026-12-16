@@ -976,18 +976,39 @@ final class HumanPlayerBody {
                 .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
     }
 
-    boolean recordMethod(long millis, String techniqueId) {
-        // 练完一次练法：先结算到现在，再按练法表记待巩固负荷；这门功法在本身体上选不到对象就不提交。
+    HumanTraining.Readiness methodReadiness() {
+        // 起式那一刻量一下各组织、器官有多累，收势时按这个打折（练法自己的累不算进去）。
+        return HumanTraining.readiness(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()));
+    }
+
+    boolean recordMethod(long millis, String techniqueId, HumanTraining.Readiness before) {
+        // 练完一次练法：先结算到现在，再按练法表记待巩固负荷（按起式时的疲劳、收势时的伤打折）；
+        // 这门功法在本身体上选不到对象、或打折到 0 就不提交。
         millis = notBeforeResume(millis);
         settle(millis);
         var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
         if (body.getVitality().getDead()) {
             return false;
         }
-        var loads = HumanTraining.methodLoads(body, techniqueId, HumanGrowthRules.configured());
+        var loads = HumanTraining.methodLoads(body, techniqueId, HumanGrowthRules.configured(), before);
         var change = HumanGrowth.addLoads(body, loads,
                 dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource.GROWTH_SOURCE_TRAINING,
                 techniqueId);
+        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        return change.isPresent();
+    }
+
+    boolean recordTimedShare(long millis, String methodId, long day) {
+        // 按时长记份的练法（吐纳、闭气潜水、尝毒）做满一段：按当前疲劳和伤处打折，再按当天份数递减、封顶。
+        millis = notBeforeResume(millis);
+        settle(millis);
+        var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
+        if (body.getVitality().getDead()) {
+            return false;
+        }
+        var rules = HumanGrowthRules.configured();
+        var change = HumanGrowth.addTimedShare(body, HumanTraining.methodLoads(body, methodId, rules), methodId, day,
+                rules);
         change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
         return change.isPresent();
     }

@@ -3,6 +3,7 @@ package dev.kizuna.meridian.human.server;
 import com.google.protobuf.Any;
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.BodyGrowth;
+import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.DailyShares;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthEntry;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthTarget;
@@ -163,6 +164,38 @@ public final class HumanGrowth {
             }
             growth = update(growth, load.target(), source, sourceId, now, 0, load.load());
         }
+        return Optional.of(command(growth));
+    }
+
+    /**
+     * 按时长记份的练法（吐纳、闭气潜水、尝毒）记一份：按当天已记份数递减，封顶后不记。
+     * 负荷先由调用方按身体规则（疲劳、伤处）算好；一项都没有（比如伤着）时不记也不占当天份数。
+     * day 是游戏日号，跨日从 0 重数；旧存档没有份数表时当作当天还没记过。
+     */
+    public static Optional<SetAddonProgress> addTimedShare(BodySnapshot body, java.util.List<Load> loads,
+                                                           String methodId, long day, HumanGrowthRules rules) {
+        var timed = rules.timed(methodId);
+        if (loads.isEmpty() || timed.isEmpty()) {
+            return Optional.empty();
+        }
+        long now = now(body);
+        BodyGrowth growth = settle(read(body), now, rules);
+        DailyShares shares = growth.getDailySharesOrDefault(methodId, DailyShares.getDefaultInstance());
+        int count = shares.getDay() == day ? shares.getCount() : 0;
+        double factor = timed.get().share(count);
+        if (!(factor > 0)) {
+            return Optional.empty();
+        }
+        for (Load load : loads) {
+            validate(body, load.target(), GrowthSource.GROWTH_SOURCE_TRAINING, methodId);
+            if (!Double.isFinite(load.load()) || load.load() <= 0) {
+                throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH);
+            }
+            growth = update(growth, load.target(), GrowthSource.GROWTH_SOURCE_TRAINING, methodId, now, 0,
+                    load.load() * factor);
+        }
+        growth = growth.toBuilder().putDailyShares(methodId,
+                DailyShares.newBuilder().setDay(day).setCount(count + 1).build()).build();
         return Optional.of(command(growth));
     }
 

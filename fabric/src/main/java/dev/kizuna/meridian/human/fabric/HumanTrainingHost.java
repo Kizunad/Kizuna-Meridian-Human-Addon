@@ -2,6 +2,7 @@ package dev.kizuna.meridian.human.fabric;
 
 import dev.kizuna.meridian.human.server.HumanErrors;
 import dev.kizuna.meridian.human.server.HumanGrowthRules;
+import dev.kizuna.meridian.human.server.HumanTraining;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
@@ -25,7 +26,7 @@ final class HumanTrainingHost {
     /** 玩家 → 正在施放的练法（施放 ID 与功法 ID）；只记练法表里的功法。 */
     private static final Map<UUID, Cast> CASTS = new ConcurrentHashMap<>();
 
-    private record Cast(String castId, String techniqueId) { }
+    private record Cast(String castId, String techniqueId, HumanTraining.Readiness before) { }
 
     private HumanTrainingHost() {
         // 只有静态入口。
@@ -48,7 +49,10 @@ final class HumanTrainingHost {
         if (HumanGrowthRules.configured().method(techniqueId).isEmpty()) {
             CASTS.remove(entityUuid);
         } else {
-            CASTS.put(entityUuid, new Cast(request.getCastId(), techniqueId));
+            // 起式时量一下有多累，收势时按这个打折；身体还没就绪就当作不累（收势时也记不上）。
+            HumanPlayerBody body = HumanTechniqueHost.effectBody(entityUuid);
+            var before = body == null ? new HumanTraining.Readiness(Map.of(), Map.of()) : body.methodReadiness();
+            CASTS.put(entityUuid, new Cast(request.getCastId(), techniqueId, before));
         }
         return Optional.empty();
     }
@@ -69,7 +73,7 @@ final class HumanTrainingHost {
             return;
         }
         try {
-            if (body.recordMethod(HumanTechniqueHost.nowMillis(), cast.techniqueId())) {
+            if (body.recordMethod(HumanTechniqueHost.nowMillis(), cast.techniqueId(), cast.before())) {
                 HumanTechniqueHost.bodyChanged(event.entityUuid());
             }
         } catch (HumanErrors.HostRejected rejected) {

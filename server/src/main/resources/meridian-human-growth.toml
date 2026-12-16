@@ -126,7 +126,8 @@ keep_fraction = 1.0
 
 # 练法：完成一次（施放走到收势，没被打断、没被拒）某门功法，就按这里给成长账记待巩固负荷，休息时按上面的半衰期长成。
 # 只认功法 ID；不在这里的功法什么也不记。每门功法下按成长类别各写一项：
-#   肌肉三项（muscle_strength / muscle_burst / muscle_endurance）写 tissue_tag，选中带这个标签的每块肌肉；
+#   肌肉三项（muscle_strength / muscle_burst / muscle_endurance）写 tissue_tag 选中带这个标签的每块肌肉，
+#     和/或写 tissues 直接列组织 ID（胸大肌没有用途标签，就这样写）；
 #   部位两项（part_hp / part_hardness）写 parts，器官各项（organ_*）写 organs，列出 ID；
 #   load 是每个被选中的对象各记多少负荷，单位同上面 load_per_growth。
 # 占位量级（12-16 orch：调到面板上看得见）：练完一次、完全长成后，肌肉 +2%，部位血量 / 硬度 +0.5 点（硬度 0.5 点 = 钝击减伤 1%）。
@@ -141,3 +142,51 @@ part_hp = { parts = ["left_thigh", "right_thigh", "left_lower_leg", "right_lower
 [methods."meridian_villager:dummy_drill"]
 muscle_burst = { tissue_tag = "human:arm_muscle", load = 62500.0 }
 part_hardness = { parts = ["left_forearm", "right_forearm", "left_hand", "right_hand"], load = 250000.0 }
+
+# 举石锁（基础功法·练身卷，手里拿着石锁提举过顶 30 秒）：长两臂和胸的力量。
+# 力量门槛不在这里：写在功法的做功费用里（每块臂、胸肌要出的力），力气不够起式就被拒。
+[methods."meridian_basic_techniques:stone_lock_lift"]
+muscle_strength = { tissue_tag = "human:arm_muscle", tissues = ["left_pectoralis_major", "right_pectoralis_major"], load = 62500.0 }
+
+# 铁砂掌（基础功法·练身卷，对着砂盆插掌 30 秒）：长两手的硬度。
+[methods."meridian_basic_techniques:sand_palm"]
+part_hardness = { parts = ["left_hand", "right_hand"], load = 250000.0 }
+
+# 下面三种不是一次练完一套，而是按时长记份：每做满 [timed] 里写的秒数记一份这里的负荷。
+# 吐纳：运功（吐纳法）每满一段记一份，长肺的吸纳。
+[methods."meridian_human:breathing"]
+organ_intake = { organs = ["left_lung", "right_lung"], load = 2000.0 }
+
+# 闭气潜水：人在水下、气泡在掉时记，长肾的容量。
+[methods."meridian_human:dive"]
+organ_capacity = { organs = ["left_kidney", "right_kidney"], load = 3000.0 }
+
+# 尝毒：身上中毒、血在掉时硬扛，长肝的解毒。中毒致死那一下不记。
+[methods."meridian_human:poison"]
+organ_detox = { organs = ["liver"], load = 3000.0 }
+
+# 按时长记份的节奏：seconds 每做满多少秒记一份；decay 同一游戏日第 n 份（从 0 数）乘 decay^n（缺省 1 = 不递减）；
+# daily_cap 当天记满多少份后不再记（缺省 0 = 不封顶）。闭气潜水和尝毒防挂机：当天越往后记得越少，记满就停。
+# 占位量级：一天潜水或尝毒最多约 +1%（3000 × (1 − 0.7^20) / 0.3 ≈ 1 万负荷）；吐纳每分钟约 +0.2%。待用户定。
+[timed."meridian_human:breathing"]
+seconds = 60.0
+
+[timed."meridian_human:dive"]
+seconds = 10.0
+decay = 0.7
+daily_cap = 20
+
+[timed."meridian_human:poison"]
+seconds = 10.0
+decay = 0.7
+daily_cap = 20
+
+# 练法的身体规则（所有练法都走）：
+# fatigue_weight：按起式那一刻被练肌肉（器官按器官自己）的疲劳打折，系数 = 1 − fatigue_weight × 疲劳比例；0.8 = 全累时只剩两成。
+# injury_mode：伤处怎么算。"cutoff" = 收势时部位、组织或器官血量低于 injured_below 就这一项不记；
+#              "scaled" = 渐变，满血全记、血量降到 injured_below 及以下不记，中间按比例（0.75 时 87.5% 血记一半）。
+# 数值和用哪一种待用户定。
+[method_body]
+fatigue_weight = 0.8
+injury_mode = "cutoff"
+injured_below = 0.75

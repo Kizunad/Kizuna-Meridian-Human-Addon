@@ -57,7 +57,8 @@
       "dev.kizuna.meridian.human.fabric.HumanCultivationAdvancementGameTest",
       "dev.kizuna.meridian.human.fabric.HumanSameMillisSettleGameTest",
       "dev.kizuna.meridian.human.fabric.HumanWhetstoneGameTest",
-      "dev.kizuna.meridian.human.fabric.HumanGrowthGameTest"
+      "dev.kizuna.meridian.human.fabric.HumanGrowthGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanTrainingPropsGameTest"
     ]
   }
 }

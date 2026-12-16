@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "meridian_human_host:block/sand_basin"
+    },
+    "facing=east": {
+      "model": "meridian_human_host:block/sand_basin",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "meridian_human_host:block/sand_basin",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "meridian_human_host:block/sand_basin",
+      "y": 270
+    }
+  }
+}
