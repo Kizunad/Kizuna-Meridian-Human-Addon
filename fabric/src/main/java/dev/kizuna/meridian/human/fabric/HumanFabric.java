@@ -96,6 +96,12 @@ public final class HumanFabric implements ModInitializer {
             Identifier.fromNamespaceAndPath("meridian_human", "technique_cleanup");
     private static final Identifier DISCONNECT_CLEANUP =
             Identifier.fromNamespaceAndPath("meridian_human", "disconnect_cleanup");
+    /**
+     * Fabric 在默认阶段的 AFTER_RESPAWN 里才把 copyOnDeath 附件（复活提示的上一句等）搬到新实体上；
+     * 开发环境模组初始化顺序是打乱的，同在默认阶段时谁先跑不定。复活处理排在它之后，读到的才是搬过来的。
+     */
+    private static final Identifier AFTER_ATTACHMENT_COPY =
+            Identifier.fromNamespaceAndPath("meridian_human", "after_attachment_copy");
     /** 每名玩家最多每 5 tick 推一次身体视图（每秒 4 次）。 */
     private static final int BODY_VIEW_INTERVAL_TICKS = 5;
     private final Map<UUID, Integer> gatheringPackets = new HashMap<>();
@@ -263,7 +269,8 @@ public final class HumanFabric implements ModInitializer {
         });
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register(
                 (player, origin, destination) -> changeDimension(player));
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+        ServerPlayerEvents.AFTER_RESPAWN.addPhaseOrdering(Event.DEFAULT_PHASE, AFTER_ATTACHMENT_COPY);
+        ServerPlayerEvents.AFTER_RESPAWN.register(AFTER_ATTACHMENT_COPY, (oldPlayer, newPlayer, alive) -> {
             // 末地返回等存活换实体不触发复活，也不支出寿元。
             if (!alive) {
                 revive(newPlayer);

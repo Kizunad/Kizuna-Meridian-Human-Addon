@@ -114,6 +114,10 @@ loom {
             runDir humanGametestDirectory
             vmArg '-Dfabric-api.gametest'
             vmArg '-Dfabric-api.gametest.report-file=build/gametest-results.xml'
+            // 开发环境模组初始化顺序是打乱的；查顺序相关的偶发时用 -PhumanGametestLoadLate=<模组ID,…> 把它们固定排到最后。
+            if (providers.gradleProperty('humanGametestLoadLate').isPresent()) {
+                vmArg "-Dfabric.debug.loadLate=${providers.gradleProperty('humanGametestLoadLate').get()}"
+            }
         }
         spawnProtection {
             server()

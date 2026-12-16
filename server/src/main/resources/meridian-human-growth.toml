@@ -129,14 +129,15 @@ keep_fraction = 1.0
 #   肌肉三项（muscle_strength / muscle_burst / muscle_endurance）写 tissue_tag，选中带这个标签的每块肌肉；
 #   部位两项（part_hp / part_hardness）写 parts，器官各项（organ_*）写 organs，列出 ID；
 #   load 是每个被选中的对象各记多少负荷，单位同上面 load_per_growth。
+# 占位量级（12-16 orch：调到面板上看得见）：练完一次、完全长成后，肌肉 +2%，部位血量 / 硬度 +0.5 点（硬度 0.5 点 = 钝击减伤 1%）。
 # 功法所在的附属没装时，这一条只是不会触发。练法清单和数值都待用户定，下面两种是先打通用的推荐：
 
 # 蹲马步（行脚帮腿法，原地扎马 30 秒）：长两腿力量，和大腿、小腿的血量上限。
 [methods."meridian_peddler:horse_stance"]
-muscle_strength = { tissue_tag = "human:leg_muscle", load = 4500.0 }
-part_hp = { parts = ["left_thigh", "right_thigh", "left_lower_leg", "right_lower_leg"], load = 2500.0 }
+muscle_strength = { tissue_tag = "human:leg_muscle", load = 62500.0 }
+part_hp = { parts = ["left_thigh", "right_thigh", "left_lower_leg", "right_lower_leg"], load = 250000.0 }
 
 # 打木桩（袖手拳，对着木人桩、原木、干草块或假人打 30 秒）：长两臂爆发，和前臂、手的硬度。
 [methods."meridian_villager:dummy_drill"]
-muscle_burst = { tissue_tag = "human:arm_muscle", load = 4500.0 }
-part_hardness = { parts = ["left_forearm", "right_forearm", "left_hand", "right_hand"], load = 2500.0 }
+muscle_burst = { tissue_tag = "human:arm_muscle", load = 62500.0 }
+part_hardness = { parts = ["left_forearm", "right_forearm", "left_hand", "right_hand"], load = 250000.0 }
