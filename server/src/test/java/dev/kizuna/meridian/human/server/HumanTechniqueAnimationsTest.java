@@ -152,6 +152,17 @@ public class HumanTechniqueAnimationsTest {
     }
 
     @Test
+    public void zhenqiChainClipsFollowTheFrozenWeaponHand() {
+        // 真炁两套整条连招（苇间五剑、重脊四刀）各一条剪辑，副手出招播 _off。
+        var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
+        for (String clip : List.of("weijian_zhenqi_chain", "saber_zhenqi_chain")) {
+            assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
+            assertEquals(clip + "_off",
+                    HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
+        }
+    }
+
+    @Test
     public void yunxiClipsFollowTheFrozenSwordHand() {
         // 四式在同一方向下只由施放快照选择出剑侧。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
