@@ -41,6 +41,19 @@ public final class HumanGrowthTest {
     }
 
     @Test
+    public void settleCopiesHardnessConversionForThePanel() {
+        // 旧账没有硬度换算副本：结算一次就按配置补上，补上后同一时刻再结算没有变化。
+        var load = HumanGrowth.addLoad(adult(0), strength(), GrowthSource.GROWTH_SOURCE_TRAINING, "test:drill",
+                1, RULES);
+        var legacy = HumanGrowth.read(apply(adult(0), load)).toBuilder().clearHardnessDisplay().build();
+        BodySnapshot body = apply(adult(0), HumanGrowth.command(legacy));
+        var settled = HumanGrowth.read(apply(body, HumanGrowth.settle(body, RULES).orElseThrow()));
+        assertEquals(RULES.hardness().fractionPerPoint(), settled.getHardnessDisplay().getFractionPerPoint(), 0);
+        assertEquals(RULES.hardness().maxFraction(), settled.getHardnessDisplay().getMaxFraction(), 0);
+        assertTrue(HumanGrowth.settle(apply(body, HumanGrowth.command(settled)), RULES).isEmpty());
+    }
+
+    @Test
     public void grantIsCappedPerSourceAndInTotal() {
         // 默认「各来源各自一份 + 总上限」：丹最多占自己那一份，食物再给只剩总余量，药份额 0 一点不给。
         var kind = HumanGrowthRules.Kind.MUSCLE_STRENGTH;

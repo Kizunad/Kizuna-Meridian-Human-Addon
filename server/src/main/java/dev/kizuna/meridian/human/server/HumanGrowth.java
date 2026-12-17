@@ -7,6 +7,7 @@ import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.DailyShares;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthEntry;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthTarget;
+import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.HardnessDisplay;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.OrganStat;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.OrganCapacity;
@@ -257,7 +258,14 @@ public final class HumanGrowth {
             entry.setSettledMillis(Math.max(entry.getSettledMillis(), now));
             result.addEntries(entry);
         }
-        return result.build();
+        return result.setHardnessDisplay(hardnessDisplay(rules)).build();
+    }
+
+    static HardnessDisplay hardnessDisplay(HumanGrowthRules rules) {
+        // 把硬度换算抄进账里给客户端面板显示，面板就不用自己留一份常量；配置改了下次结算就跟上。
+        var hardness = rules.hardness();
+        return HardnessDisplay.newBuilder().setFractionPerPoint(hardness.fractionPerPoint())
+                .setMaxFraction(hardness.maxFraction()).build();
     }
 
     /** 死亡重生时按配置保留比例缩减已生效成长；保留比例为 1 时返回空。 */
