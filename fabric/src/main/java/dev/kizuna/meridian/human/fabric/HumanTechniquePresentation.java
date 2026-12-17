@@ -23,6 +23,8 @@ public final class HumanTechniquePresentation {
     private static final long MILLIS_PER_TICK = 50;
     private static final String YUNXI_HOLD = "yunxi_flash_parry";
     private static final String YUNXI_PRESENTATION = "/meridian_story:" + YUNXI_HOLD;
+    /** PA 约定：保持动作停循环时由宿主接放的收势剪辑，ID 是保持动作加这个后缀（练身卷举石锁、铁砂掌）。 */
+    private static final String EXIT_SUFFIX = "_exit";
     private record PlayingClip(String id, Playback clock, long stopTick) {
         PlayingClip(String id, Playback clock) {
             // 普通片段由目录 STOP 或施放结束直接清理。
@@ -143,10 +145,21 @@ public final class HumanTechniquePresentation {
         PlayingClip previous = clips.remove(key);
         if (previous != null) {
             ServerPlayerAnimations.stop(player, previous.id());
+            playExit(player, previous.id());
         }
         if (clips.isEmpty()) {
             playing.remove(playerId);
         }
+    }
+
+    private static void playExit(ServerPlayer player, String stopped) {
+        // 停下的是带收势的保持动作（PA 交付了「ID_exit」）就从此刻接放一遍收势；收势自己按时长播完，
+        // 不记进施放的片段表，随后到的施放结束清理不会把它掐掉。没有收势剪辑的动作什么都不做。
+        PlayerAnimationAction exit = PlayerAnimationAction.find(stopped + EXIT_SUFFIX);
+        if (exit == null || !exit.delivered() || !exit.naturallyEnds()) {
+            return;
+        }
+        ServerPlayerAnimations.play(player, exit.id());
     }
 
     static void forget(UUID playerId) {
@@ -211,7 +224,9 @@ public final class HumanTechniquePresentation {
         }
         for (String key : List.copyOf(clips.keySet())) {
             if (key.startsWith(castId + "/")) {
-                ServerPlayerAnimations.stop(player, clips.remove(key).id());
+                String stopped = clips.remove(key).id();
+                ServerPlayerAnimations.stop(player, stopped);
+                playExit(player, stopped);
             }
         }
         if (clips.isEmpty()) {

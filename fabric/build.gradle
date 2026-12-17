@@ -139,6 +139,9 @@ loom {
             if (providers.gradleProperty('humanTestPlacement').isPresent()) {
                 vmArg '-Dmeridian.human.testPlacement=true'
             }
+            if (providers.gradleProperty('humanTestTraining').isPresent()) {
+                vmArg '-Dmeridian.human.testTraining=true'
+            }
             programArgs '--width', '1280', '--height', '960'
         }
     }

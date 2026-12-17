@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.kizuna.meridian.human.fabric.clientmixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["SideCameraPlayerMixin"],
+  "injectors": {"defaultRequire": 1}
+}
