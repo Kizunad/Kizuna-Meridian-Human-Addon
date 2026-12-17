@@ -5,6 +5,7 @@ import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageContext;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageResolution;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageSpillover;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.HpLoss;
@@ -63,8 +64,13 @@ public final class HumanDamage implements BodyDamageHandler {
 
     @Override
     public byte[] resolve(byte[] payload) {
+        // 字节入口：解码校验后走同一套对象计算，编码前再校验输出。
+        return HealthProtobuf.encodeResolution(resolve(HealthProtobuf.decodeContext(payload)));
+    }
+
+    @Override
+    public DamageResolution resolve(DamageContext context) {
         // 读取固定快照与可信伤害；未指定命中时复用框架选点，输出仍由框架逐目标校验。
-        var context = HealthProtobuf.decodeContext(payload);
         var damage = context.getDamage();
         BodySnapshot body = context.getBody();
         HealthTarget hit = DefaultBodyDamageHandler.selectHit(context);
@@ -88,7 +94,7 @@ public final class HumanDamage implements BodyDamageHandler {
         if (spillover != null) {
             result.setSpillover(spillover);
         }
-        return HealthProtobuf.encodeResolution(result.build());
+        return result.build();
     }
 
     /** 这一下部位硬度的减伤乘数，和它护哪几层（部位本身总是护）。 */

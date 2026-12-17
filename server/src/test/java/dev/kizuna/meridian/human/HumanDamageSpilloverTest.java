@@ -119,6 +119,19 @@ public final class HumanDamageSpilloverTest {
     }
 
     @Test
+    public void byteAndObjectEntriesGiveTheSameResolution() {
+        // 每种致伤分类、部位命中和越界命中，两条入口给出的方案逐字段相同（bothEntries 里断言）。
+        for (DamageKind kind : DamageKind.values()) {
+            if (kind == DamageKind.UNRECOGNIZED || kind.getNumber() == 0) {
+                continue;
+            }
+            resolveLocal(body(), ARM, DAMAGE, kind);
+            resolveLocal(body(), ARM, ARM_HP + DAMAGE, kind);
+            resolveLocalProtected(body(), ARM, DAMAGE, kind, BRONZE_HIDE_PROTECTED_SHARE);
+        }
+    }
+
+    @Test
     public void exactTissueDamageDoesNotSpillIntoParts() {
         // 即使组织剂量超过其上限，精确组织命中仍只修改该独立账户。
         BodySnapshot body = body();
@@ -305,7 +318,14 @@ public final class HumanDamageSpilloverTest {
                 .setBody(body)
                 .setDamage(damage)
                 .build();
-        return HealthProtobuf.decodeResolution(handler.resolve(HealthProtobuf.encodeContext(context)));
+        return bothEntries(handler, context);
+    }
+
+    /** 字节入口和对象入口各算一次，逐字段相同才返回；本类每条用例都顺带验这一点。 */
+    private static DamageResolution bothEntries(HumanDamage handler, DamageContext context) {
+        DamageResolution bytes = HealthProtobuf.decodeResolution(handler.resolve(HealthProtobuf.encodeContext(context)));
+        assertEquals(bytes, handler.resolve(context));
+        return bytes;
     }
 
     private static HealthTarget tissue(String id) {
@@ -336,7 +356,7 @@ public final class HumanDamageSpilloverTest {
                 .setDamageHp(hp)
                 .build();
         DamageContext context = DamageContext.newBuilder().setBody(body).setDamage(damage).build();
-        return HealthProtobuf.decodeResolution(handler.resolve(HealthProtobuf.encodeContext(context)));
+        return bothEntries(handler, context);
     }
 
     private static double partLoss(DamageResolution result, String id) {
