@@ -2,11 +2,14 @@ package dev.kizuna.meridian.human.fabric;
 
 import com.mojang.authlib.GameProfile;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueSettleFeel;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Hand;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LaunchProjectile;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LaunchProjectileIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Penetration;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ProjectileWeaponCategory;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Timing;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TimingKind;
@@ -29,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static dev.kizuna.meridian.human.fabric.HumanGameTestTicks.DEFAULT_TIMEOUT;
 import static dev.kizuna.meridian.human.fabric.HumanTechniqueTestCatalog.quantity;
@@ -49,6 +53,9 @@ public final class HumanTimingGameTest {
     private static final int FLIGHT_LIMIT = 20;
     private static final double SEARCH_RADIUS = 8;
     private static final double SAVED_SCALE = 1.25;
+    /** 透劲：一半进脏腑、护甲按一半算；写了就走直接路。 */
+    private static final double ORGAN_SHARE = 0.5;
+    private static final double HALF_ARMOR = 0.5;
     private static final Timing INTERCEPT = Timing.newBuilder()
             .setKind(TimingKind.INTERCEPT).setStaggerMillis(STAGGER_MILLIS).build();
     private static final Timing PUNISH = Timing.newBuilder().setKind(TimingKind.PUNISH)
@@ -112,6 +119,26 @@ public final class HumanTimingGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void throughArmorFistStillSoundsThePunish(GameTestHelper context) {
+        // 写了透劲的拳走直接路、不经原版受伤入口：对方收势时打中，照样响加重那一声闷重的，人进硬直。
+        duel(context, duel -> {
+            start(context, duel);
+            context.runAfterDelay(RECOVERING_TICKS, () -> duel.closingOnFailure(() -> {
+                context.assertTrue(casting(duel), "对方已经收完势，测不到收招窗口");
+                duel.defender().human.player.invulnerableTime = 0;
+                List<String> heard = new CopyOnWriteArrayList<>();
+                try (var ignored = TechniqueSettleFeel.listen((name, at) -> heard.add(name))) {
+                    duel.attacker().submit(throughArmor(punch(PUNISH)));
+                }
+                context.assertTrue(duel.doses().isEmpty(), "透劲拳进了原版受伤入口，测的不是直接路：" + duel.doses());
+                context.assertTrue(staggered(duel), "透劲拳没打中收势的人（没有硬直）");
+                context.assertTrue(heard.equals(List.of("punish")), "透劲拳加重了却没响那一声闷重的：" + heard);
+                duel.end();
+            }));
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void arrowTimingSurvivesSavingAndBadDataIsIgnored(GameTestHelper context) {
         // 箭随区块存下再读回来时机不变；坏档当没有时机，不让区块读不出来。
         var timing = new HumanArrowTiming(PUNISH, SAVED_SCALE);
@@ -135,6 +162,17 @@ public final class HumanTimingGameTest {
         var limb = punch.getLimbStrike();
         return punch.toBuilder().setLimbStrike(limb.toBuilder()
                 .setStrike(limb.getStrike().toBuilder().setTiming(timing))).build();
+    }
+
+    private static EffectIntent throughArmor(EffectIntent punch) {
+        // 同一拳加上透劲，改走直接路。
+        var limb = punch.getLimbStrike();
+        Penetration penetration = Penetration.newBuilder()
+                .setOrganShare(quantity(ORGAN_SHARE, Unit.RATIO))
+                .setArmorMultiplier(quantity(HALF_ARMOR, Unit.RATIO))
+                .build();
+        return punch.toBuilder().setLimbStrike(limb.toBuilder()
+                .setStrike(limb.getStrike().toBuilder().setPenetration(penetration))).build();
     }
 
     private static EffectIntent shot(GameTestHelper context, Timing timing) {
@@ -184,7 +222,7 @@ public final class HumanTimingGameTest {
     }
 
     /** 两个玩家一前一后站好、打开 PVP，过了入场无敌再跑；对方背对着打他的人，自己的拳打不到人。 */
-    private static void duel(GameTestHelper context, Check check) {
+    static void duel(GameTestHelper context, Check check) {
         var attacker = new HumanCombatFixture(context);
         var defender = HumanFistGameTest.prepared(context, DosedPlayer::new);
         var server = context.getLevel().getServer();
@@ -199,11 +237,11 @@ public final class HumanTimingGameTest {
     }
 
     /** 两个玩家摆好以后要做的检查；做完自己调 {@link Duel#end}。 */
-    private interface Check {
+    interface Check {
         void run(Duel duel);
     }
 
-    private record Duel(GameTestHelper context, HumanCombatFixture attacker, HumanCombatFixture defender,
+    record Duel(GameTestHelper context, HumanCombatFixture attacker, HumanCombatFixture defender,
                         Runnable restore) {
         List<Float> doses() {
             // 对方每次进伤害入口的剂量。
@@ -234,9 +272,11 @@ public final class HumanTimingGameTest {
         }
     }
 
-    /** 只多记一笔每次挨打的剂量，别的都是原版玩家。 */
-    private static final class DosedPlayer extends ServerPlayer {
+    /** 只多记每次挨打的剂量和落点组，别的都是原版玩家。 */
+    static final class DosedPlayer extends ServerPlayer {
         final List<Float> doses = new ArrayList<>();
+        /** 每次挨打时落点作用域给的组；没走落点记空串。 */
+        final List<String> groups = new ArrayList<>();
 
         DosedPlayer(MinecraftServer server, ServerLevel world, GameProfile profile, ClientInformation information) {
             // 参数原样交给原版。
@@ -247,6 +287,7 @@ public final class HumanTimingGameTest {
         public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
             // 26.2 服务端伤害统一走这里。
             doses.add(amount);
+            groups.add(TechniquePlacementScope.aimedGroup(this, source).orElse(""));
             return super.hurtServer(level, source, amount);
         }
     }

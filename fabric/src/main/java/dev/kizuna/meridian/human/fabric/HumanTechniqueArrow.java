@@ -6,4 +6,5 @@ public interface HumanTechniqueArrow {
     void meridianHumanShieldCooldown(long millis);
     long meridianHumanShieldCooldown();
     void meridianHumanTiming(HumanArrowTiming timing);
+    void meridianHumanLanding(HumanArrowLanding landing);
 }

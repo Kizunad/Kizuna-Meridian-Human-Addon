@@ -143,6 +143,7 @@ public final class HumanProjectileEffects {
         if (settings.hasTiming()) {
             properties.meridianHumanTiming(new HumanArrowTiming(settings.getTiming(), shot.bodyScale()));
         }
+        HumanArrowLanding.of(settings, shot.bodyScale()).ifPresent(properties::meridianHumanLanding);
         if (settings.getProjectileWeapon() == ProjectileWeaponCategory.CROSSBOW) {
             arrow.setSoundEvent(SoundEvents.CROSSBOW_HIT);
         }

@@ -15,6 +15,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Exploit;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrikeIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Shove;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundCue;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeFacing;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeShape;
@@ -156,11 +157,14 @@ public final class HumanLimbStrikes {
         TechniqueTimingScope.Judgement judgement = TechniqueTimingScope.judge(target, unscaled.strike().getTiming());
         Hit hit = unscaled.scaled(judgement.doseMultiplier() * TechniqueExploitScope.doseMultiplier(exploit));
         Placement placement = TechniqueExploitScope.placement(hit.strike().getPlacement(), exploit);
+        Shove shove = TechniqueExploitScope.shove(hit.strike().getShove(), exploit);
         // 扣血套在时机、接续两层里：命中提示据此标截击、加重，接续加了剂量的也响加重那一声。
+        // 写了站位的这一下，原版受伤顺带的击退不推，人只由站位挪（踢法伤害类型几式共用，不能整个进 no_knockback）。
         boolean damaged = HumanDazeWinding.during(hit.effect(), () -> TechniqueTimingScope.during(target,
                 hit.source(), judgement, () -> TechniqueExploitScope.during(target, hit.source(), exploit,
-                        () -> TechniquePlacementScope.land(actor, target, hit.source(),
-                                placement, () -> damage(hit, target, blocked)))));
+                        () -> TechniquePlacementScope.land(actor, target, hit.source(), placement,
+                                () -> TechniqueShoveScope.quietly(target, hit.source(), shove,
+                                        () -> damage(hit, target, blocked))))));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
@@ -168,8 +172,7 @@ public final class HumanLimbStrikes {
         if (damaged) {
             if (!blocked || hit.source().is(DamageTypeTags.BYPASSES_SHIELD)) {
                 TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(hit.effect()));
-                TechniqueShoveScope.settle(actor, target, TechniqueExploitScope.shove(hit.strike().getShove(), exploit),
-                        TechniqueAfflictions.bodyScale(hit.effect()));
+                TechniqueShoveScope.settle(actor, target, shove, TechniqueAfflictions.bodyScale(hit.effect()));
             }
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     hit.strike().getTargetStatusesList(), hit.effect(), hit.dose()));
