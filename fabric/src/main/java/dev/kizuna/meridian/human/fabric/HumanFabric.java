@@ -184,7 +184,15 @@ public final class HumanFabric implements ModInitializer {
         HumanHealthHost.bind(new BodyHealthHost() {
             @Override
             public byte[] exchange(byte[] payload) {
-                return health(payload);
+                // 字节入口：解码校验后走同一个对象入口，回包整份校验再编码。
+                return HealthHostProtobuf.encodeResponse(health(HealthHostProtobuf.decodeRequest(payload)));
+            }
+
+            @Override
+            public HealthHostResponse handle(HealthHostRequest request) {
+                // 对象入口：请求照字节入口校验；回去的身体是本宿主刚转出的不可变消息，不再整份校验和编码。
+                HealthHostProtobuf.checkRequest(request);
+                return health(request);
             }
 
             @Override
@@ -712,9 +720,8 @@ public final class HumanFabric implements ModInitializer {
         }
     }
 
-    private byte[] health(byte[] payload) {
-        // 旧字节入口：查询走 healthInspect 再编码；做功和健康效果仍在这里。
-        var request = HealthHostProtobuf.decodeRequest(payload);
+    private HealthHostResponse health(HealthHostRequest request) {
+        // 已校验的请求：查询走 healthInspect；做功和健康效果在这里。
         var response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(1)
                 .setRequestId(request.getRequestId());
@@ -722,22 +729,21 @@ public final class HumanFabric implements ModInitializer {
         try {
             if (request.hasInspect()) {
                 return healthInspect(request.getSubjectId())
-                        .map(body -> HealthHostProtobuf.encodeResponse(response.setBody(body).build()))
-                        .orElseGet(() -> HealthHostProtobuf.encodeResponse(
-                                response.setUnbound(true /* unbound */).build()));
+                        .map(body -> response.setBody(body).build())
+                        .orElseGet(() -> response.setUnbound(true /* unbound */).build());
             }
             subject = healthSubject(request.getSubjectId());
         } catch (BodyHealthHost.Rejected rejected) {
-            return healthFailure(response, rejected.code());
+            return failed(response, rejected.code());
         }
         if (subject == null) {
-            return HealthHostProtobuf.encodeResponse(response.setUnbound(true /* unbound */).build());
+            return response.setUnbound(true /* unbound */).build();
         }
         return applyHealthOperation(request, response, subject.body(), subject.player());
     }
 
-    private byte[] applyHealthOperation(HealthHostRequest request, HealthHostResponse.Builder response,
-                                       HumanPlayerBody body, ServerPlayer player) {
+    private HealthHostResponse applyHealthOperation(HealthHostRequest request, HealthHostResponse.Builder response,
+                                                    HumanPlayerBody body, ServerPlayer player) {
         // 已绑定身份只能操作其实际身体；不能利用可信入口读取或伤害另一名玩家。
         RequestEnvelope operation;
         if (request.hasExertion()) {
@@ -746,19 +752,19 @@ public final class HumanFabric implements ModInitializer {
             operation = request.getEffect();
         }
         if (!operation.getBodyCommand().getBodyId().equals(body.snapshot().id().value())) {
-            return healthFailure(response, FailureCode.ACCESS_DENIED);
+            return failed(response, FailureCode.ACCESS_DENIED);
         }
         try {
             long nowMillis = millis(activeServer);
             var result = submitHealthOperation(request, response, body, player, nowMillis);
             if (result.hasFailure()) {
-                return healthFailure(response, result.getFailure().getCode());
+                return failed(response, result.getFailure().getCode());
             }
             HumanTechniqueHost.recoverIfDead(player);
-            return HealthHostProtobuf.encodeResponse(response.setBody(body.techniqueMessage()).build());
+            return response.setBody(body.techniqueMessage()).build();
         } catch (RuntimeException failure) {
             fail(player, failure);
-            return healthFailure(response, FailureCode.INTERNAL_ERROR);
+            return failed(response, FailureCode.INTERNAL_ERROR);
         } finally {
             // 时间结算也可能产生持久化变化；业务拒绝不能丢掉已经推进的权威游标。
             state.setDirty();
@@ -810,11 +816,15 @@ public final class HumanFabric implements ModInitializer {
     }
 
     private static byte[] healthFailure(HealthHostResponse.Builder response, FailureCode code) {
+        return HealthHostProtobuf.encodeResponse(failed(response, code));
+    }
+
+    private static HealthHostResponse failed(HealthHostResponse.Builder response, FailureCode code) {
         // 保留公共失败码，调用方可区分未绑定与已认领后被拒绝。
         RequestFailure failure = RequestFailure.newBuilder()
                 .setCode(code)
                 .build();
-        return HealthHostProtobuf.encodeResponse(response.setFailure(failure).build());
+        return response.setFailure(failure).build();
     }
 
     private static void cleanOnlinePlayers(MinecraftServer server, Consumer<ServerPlayer> cleanup) {

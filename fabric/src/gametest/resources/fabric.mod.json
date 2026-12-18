@@ -21,6 +21,7 @@
     ],
     "fabric-gametest": [
       "dev.kizuna.meridian.human.fabric.HumanTechniqueFactsGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanHostObjectGameTest",
       "dev.kizuna.meridian.human.fabric.HumanSpilloverRegistrationGameTest",
       "dev.kizuna.meridian.human.fabric.HumanGuardGameTest",
       "dev.kizuna.meridian.human.fabric.HumanExploitGameTest",
