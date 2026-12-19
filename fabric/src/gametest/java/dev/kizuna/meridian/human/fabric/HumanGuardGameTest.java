@@ -225,7 +225,7 @@ public final class HumanGuardGameTest {
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void onlyGuardedHitsPlayFeedbackAndLastArmLowersAfterHit(GameTestHelper context) {
-        // 用真实 Damage 事实驱动表现；原前臂、背面与透劲不能伪装成格挡。
+        // 用真实 Damage 事实驱动表现；打在前臂上算架住、播受击；打腿、背面与透劲不算格挡，不播。
         var fixture = new HumanTechniqueTestPlayer(context);
         fixture.player.setGameMode(GameType.SURVIVAL);
         var attacker = context.spawn(EntityTypes.COW, 1, 1, 1);
@@ -240,17 +240,22 @@ public final class HumanGuardGameTest {
                 GuardAnimationProbe.hit(fixture.player, source, "head", SMALL_HIT);
                 GuardAnimationProbe.assertPlays(context, fixture, GuardAnimationProbe.HIT, 1);
                 GuardAnimationProbe.hit(fixture.player, source, "left_forearm", SMALL_HIT);
+                GuardAnimationProbe.assertPlays(context, fixture, GuardAnimationProbe.HIT, 2);
+                GuardAnimationProbe.hit(fixture.player, source, "left_thigh", SMALL_HIT);
+                GuardAnimationProbe.assertPlays(context, fixture, GuardAnimationProbe.HIT, 2);
                 fixture.player.setYRot(BACK_YAW);
                 GuardAnimationProbe.hit(fixture.player, source, "head", SMALL_HIT);
                 fixture.player.setYRot(FRONT_YAW);
                 GuardAnimationProbe.penetrate(fixture.player, source, SMALL_HIT);
-                GuardAnimationProbe.assertPlays(context, fixture, GuardAnimationProbe.HIT, 1);
+                GuardAnimationProbe.assertPlays(context, fixture, GuardAnimationProbe.HIT, 2);
+                // 背后打来不算格挡：先废左前臂、把右前臂打到只剩一点 HP，末击仍有充足体力支付命中费。
+                fixture.player.setYRot(BACK_YAW);
                 GuardAnimationProbe.hit(fixture.player, source, "left_forearm", DESTROY_ARM);
-                // 先用非格挡的前臂直击准备最后一点 HP，末击仍有充足体力支付命中费。
                 double rightHp = fixture.body().snapshot().partStates().stream()
                         .filter(part -> part.id().value().equals("right_forearm"))
                         .findFirst().orElseThrow().hp();
                 GuardAnimationProbe.hit(fixture.player, source, "right_forearm", rightHp - REMAINING_ARM_HP);
+                fixture.player.setYRot(FRONT_YAW);
                 fixture.connection.packets().clear();
                 GuardAnimationProbe.hit(fixture.player, source, "head", BREAKING_HIT);
                 GuardAnimationProbe.assertLastArmOrder(context, fixture);
