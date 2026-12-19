@@ -153,9 +153,9 @@ public class HumanTechniqueAnimationsTest {
 
     @Test
     public void zhenqiChainClipsFollowTheFrozenWeaponHand() {
-        // 真炁两套整条连招（苇间五剑、重脊四刀）各一条剪辑，副手出招播 _off。
+        // 真炁三套整条连招（苇间五剑、重脊四刀、渡舷五枪）各一条剪辑，副手出招播 _off。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
-        for (String clip : List.of("weijian_zhenqi_chain", "saber_zhenqi_chain")) {
+        for (String clip : List.of("weijian_zhenqi_chain", "saber_zhenqi_chain", "ferry_zhenqi_chain")) {
             assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
             assertEquals(clip + "_off",
                     HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
