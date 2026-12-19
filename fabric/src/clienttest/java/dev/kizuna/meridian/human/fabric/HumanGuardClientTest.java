@@ -96,7 +96,7 @@ public final class HumanGuardClientTest implements FabricClientGameTest {
             HumanPlacementClientTest.run(context);
             return;
         }
-        // 练身卷两门的实拍另起一个世界，要带 Basic 的树。
+        // 练身卷的实拍另起一个世界，要带 Basic 的树。
         if (Boolean.getBoolean("meridian.human.testTraining")) {
             HumanTrainingClientTest.run(context);
             return;

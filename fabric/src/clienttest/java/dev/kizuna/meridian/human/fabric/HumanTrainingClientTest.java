@@ -20,36 +20,41 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.block.Blocks;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * 练身卷两门的实拍：真起式举石锁、铁砂掌，录起势和两遍循环，再打断起手录收势，核 PA 先播保持动作、停下后接放 {@code _exit}。
+ * 练身卷六门的实拍：真起式举石锁、铁砂掌、平举水桶、蛙跳、踏阶、急踏调息，录起势和两遍循环
+ * （急踏调息一圈 10 秒，只录一遍），再打断起手录收势，核 PA 先播保持动作、停下后接放 {@code _exit}。
  *
  * <p>功法在 Basic 的练身卷里，要带 Basic 的树一起跑（kz client … guard --with wt-basic…）。每刻侧面、正面各截一张，
- * 每五刻截一张第一人称；拼片时按文件名排序。录制时世界刻冻住、每帧走一刻，一帧正好一刻（20 帧每秒即原速）。只在 {@code -Dmeridian.human.testTraining=true} 时由
+ * 第一人称也每刻一张；拼片时按文件名排序。录制时世界刻冻住、每帧走一刻，一帧正好一刻（20 帧每秒即原速）。只在 {@code -Dmeridian.human.testTraining=true} 时由
  * {@link HumanGuardClientTest} 转进来。</p>
  */
 final class HumanTrainingClientTest {
     private static final Path REPORT = Path.of("../training-client-results.txt");
     private static final String LIFT = "meridian_basic_techniques:stone_lock_lift";
     private static final String PALM = "meridian_basic_techniques:sand_palm";
+    private static final String BUCKET = "meridian_basic_techniques:water_bucket_hold";
+    private static final String FROG = "meridian_basic_techniques:frog_jump";
+    private static final String STEP_UP = "meridian_basic_techniques:step_up";
+    private static final String KNEES = "meridian_basic_techniques:high_knee_breath";
     private static final int STAND_Y = 65;
     private static final int SETTLE_TICKS = 40;
     private static final int EQUIP_TICKS = 10;
-    private static final int FIRST_PERSON_EVERY = 5;
     private static final int EXIT_TICKS = 30;
     /** 健康入口一笔卸疲劳最多带这么多个目标。 */
     private static final int MAX_FATIGUE_DOSES = 32;
@@ -60,46 +65,70 @@ final class HumanTrainingClientTest {
     /** 砂盆在玩家正前方这一格；玩家贴着砂盆的碰撞箱站，盆心离人约 0.74 格（碰撞箱从 1 像素起，人半宽 0.3）。 */
     private static final BlockPos BASIN = new BlockPos(0, STAND_Y, 1);
     private static final double BASIN_STAND_Z = 1 + 1.0 / 16 - 0.3 - 0.001;
-    /** 侧面架子离人这么远；侧面用第三人称背后镜头，镜头再往东退约 4 格，实际约 4.8 格外看人。 */
-    private static final double CAMERA_EAST = 0.8;
-    private static final float CAMERA_YAW = 90;
-    private static final float CAMERA_PITCH = 12;
+    /** 踏阶的半格台阶也摆在砂盆那一格；人离台阶前沿 0.4 格，和 PA step_up 的落脚点对上。 */
+    private static final double STEP_STAND_Z = 0.6;
+    /** 侧面、正面镜头对着人身上这么高的一点（格），离它这么远，略往下看。 */
+    private static final double CAMERA_AIM_HEIGHT = 1.25;
+    private static final double CAMERA_DISTANCE = 5.4;
+    private static final float CAMERA_PITCH = 8;
+    /** 竖向视场角（度）；这个距离上画面高约 2.9 格，站着的人占六成多，蛙跳腾空也不出画。 */
+    private static final float CAMERA_FOV = 30;
+
+    /** 一门练法要的器械：主手拿什么、要不要在面前摆砂盆或台阶。 */
+    private enum Prop {
+        STONE_LOCK,
+        SAND_BASIN,
+        WATER_BUCKET,
+        STEP,
+        NONE;
+
+        /** 这种器械开拍前塞进主手的东西；砂盆、台阶和徒手都空着手。 */
+        ItemStack held() {
+            return switch (this) {
+                case STONE_LOCK -> new ItemStack(HumanTrainingProps.STONE_LOCK_ITEM);
+                case WATER_BUCKET -> new ItemStack(Items.WATER_BUCKET);
+                case SAND_BASIN, STEP, NONE -> ItemStack.EMPTY;
+            };
+        }
+    }
 
     /**
-     * 一门练法的拍法：功法 ID、PA 保持动作、录几刻保持（起势加两遍循环多一点）、站哪、正面镜头往下看多少、要不要摆砂盆。
+     * 一门练法的拍法：功法 ID、PA 保持动作、录几刻保持（起势加两遍循环多一点）、收势几刻、站哪、带什么器械。
      */
     private record Drill(String tag, String technique, String hold, int holdTicks, int exitLength, double standZ,
-                         boolean basin) {
+                         Prop prop) {
         String exit() {
             return hold + "_exit";
         }
     }
 
     private static final List<Drill> DRILLS = List.of(
-            new Drill("lift", LIFT, "stone_lock_lift", 10 + 2 * 48 + 8, 10, 0.5, false /* basin */),
-            new Drill("palm", PALM, "sand_palm_strike", 10 + 2 * 36 + 8, 12, BASIN_STAND_Z, true /* basin */));
+            new Drill("lift", LIFT, "stone_lock_lift", 10 + 2 * 48 + 8, 10, 0.5, Prop.STONE_LOCK),
+            new Drill("palm", PALM, "sand_palm_strike", 10 + 2 * 36 + 8, 12, BASIN_STAND_Z, Prop.SAND_BASIN),
+            new Drill("bucket", BUCKET, "water_bucket_hold", 12 + 2 * 40 + 8, 12, 0.5, Prop.WATER_BUCKET),
+            new Drill("frog", FROG, "frog_jump", 10 + 2 * 60 + 8, 10, 0.5, Prop.NONE),
+            new Drill("step", STEP_UP, "step_up", 6 + 2 * 40 + 8, 6, STEP_STAND_Z, Prop.STEP),
+            new Drill("knees", KNEES, "high_knee_breath", 8 + 200 + 8, 8, 0.5, Prop.NONE));
 
-    /** 一个机位：文件名里的标记、原版镜头模式、是不是借侧面隐身架子的眼睛看。 */
-    private record View(String tag, CameraType type, boolean side) { }
+    /** 一个第三人称机位：文件名里的标记、镜头朝向（偏航，度）。人面朝 +Z，朝西是侧面，朝北是正面。 */
+    private record View(String tag, float yaw) { }
 
-    // 侧面用架子的第三人称背后镜头（架子隐身，画面里只有人和器械）；原版此时不画本地玩家，靠测试 mixin 的 SideCamera 开关补画。
-    private static final View SIDE = new View("sd", CameraType.THIRD_PERSON_BACK, true /* side */);
-    private static final View FRONT = new View("fr", CameraType.THIRD_PERSON_FRONT, false /* side */);
-    private static final View FIRST = new View("fp", CameraType.FIRST_PERSON, false /* side */);
+    private static final View SIDE = new View("sd", 90);
+    private static final View FRONT = new View("fr", 180);
+    private static final String FIRST_PERSON = "fp";
 
     private HumanTrainingClientTest() {
         // 只有静态入口。
     }
 
-    /** 建平地世界，两门各拍一遍，结果写进运行目录上一层的结果文件。 */
+    /** 建平地世界，点到的几门各拍一遍，结果写进运行目录上一层的结果文件。 */
     static void run(ClientGameTestContext context) {
         var lines = new ArrayList<String>();
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             prepare(context, world);
-            for (Drill drill : DRILLS) {
+            for (Drill drill : chosen()) {
                 lines.add(shoot(context, world.getServer(), drill));
             }
-            context.runOnClient(client -> client.setCameraEntity(client.player));
             report(lines, null);
         } catch (RuntimeException | Error failure) {
             report(lines, failure.toString());
@@ -107,8 +136,19 @@ final class HumanTrainingClientTest {
         }
     }
 
+    private static List<Drill> chosen() {
+        // 属性里按逗号点名要拍的几门，没写就全拍；点了不认识的名字直接失败，免得空跑一趟。
+        String names = System.getProperty("meridian.human.trainingDrills", "");
+        if (names.isEmpty()) {
+            return DRILLS;
+        }
+        return Arrays.stream(names.split(",")).map(name -> DRILLS.stream()
+                .filter(drill -> drill.tag().equals(name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("没有这门练法：" + name))).toList();
+    }
+
     private static void prepare(ClientGameTestContext context, TestSingleplayerContext world) {
-        // 石板平地、正午、晴天，玩家生存模式无敌，学会两门；聊天隐藏，画面里只有人和器械。
+        // 石板平地、正午、晴天，玩家生存模式无敌，学会六门；聊天隐藏，画面里只有人和器械。
         world.getConnection().waitForChunksRender();
         TestServerContext server = world.getServer();
         server.runCommand("fill -8 64 -6 8 90 8 air");
@@ -130,19 +170,17 @@ final class HumanTrainingClientTest {
         server.runOnServer(host -> stage(host, drill));
         server.runOnServer(HumanTrainingClientTest::rest);
         context.getInput().lookAt(0, 0);
-        int camera = server.computeOnServer(host -> spawnCamera(host, drill));
-        context.waitFor(client -> client.level.getEntity(camera) != null);
         context.waitTicks(EQUIP_TICKS);
         freeze(context, server, true /* frozen */);
         try {
-            return record(context, server, drill, camera);
+            return record(context, server, drill);
         } finally {
             freeze(context, server, false /* frozen */);
-            server.runOnServer(host -> clear(host, camera));
+            server.runOnServer(HumanTrainingClientTest::clear);
         }
     }
 
-    private static String record(ClientGameTestContext context, TestServerContext server, Drill drill, int camera) {
+    private static String record(ClientGameTestContext context, TestServerContext server, Drill drill) {
         // 世界冻着起式，之后每帧截完再让世界走一刻：截图本身要等几刻读回画面，不冻的话一帧跨四五刻，收势只剩一两帧。
         var cast = server.computeOnServer(host -> HumanGuardTestCatalog.start(player(host), drill.technique()));
         check(cast.getPhase() == CastPhase.WARMUP, drill.tag() + " 起式失败：" + cast);
@@ -150,7 +188,7 @@ final class HumanTrainingClientTest {
         int frame = 0;
         int holdSeen = 0;
         for (int tick = 0; tick < drill.holdTicks(); tick++, frame++) {
-            shots(context, drill, camera, frame);
+            shots(context, drill, frame);
             if (playing(context, drill.hold())) {
                 holdSeen++;
             }
@@ -164,7 +202,7 @@ final class HumanTrainingClientTest {
         int exitTicks = 0;
         var trace = new StringBuilder();
         for (int tick = 0; tick < EXIT_TICKS; tick++, frame++) {
-            shots(context, drill, camera, frame);
+            shots(context, drill, frame);
             if (playing(context, drill.exit())) {
                 exitTicks++;
                 if (exitAt < 0) {
@@ -197,15 +235,17 @@ final class HumanTrainingClientTest {
     }
 
     private static void stage(MinecraftServer host, Drill drill) {
-        // 举石锁：主手拿石锁站在原点；铁砂掌：主手空着，砂盆摆在正前方一格，人贴着砂盆站。都面朝 +Z。
+        // 举石锁拿石锁、平举水桶拿水桶、蛙跳和急踏调息空手，都站在原点；铁砂掌、踏阶空手，砂盆或台阶摆在正前方一格。都面朝 +Z。
         ServerPlayer player = player(host);
         player.teleportTo(0.5, STAND_Y, drill.standZ());
         player.setYRot(0);
         player.setXRot(0);
-        ItemStack held = drill.basin() ? ItemStack.EMPTY : new ItemStack(HumanTrainingProps.STONE_LOCK_ITEM);
-        player.setItemInHand(InteractionHand.MAIN_HAND, held);
-        if (drill.basin()) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, drill.prop().held());
+        if (drill.prop() == Prop.SAND_BASIN) {
             host.overworld().setBlockAndUpdate(BASIN, HumanTrainingProps.SAND_BASIN.defaultBlockState());
+        }
+        if (drill.prop() == Prop.STEP) {
+            host.overworld().setBlockAndUpdate(BASIN, Blocks.STONE_BRICK_SLAB.defaultBlockState());
         }
     }
 
@@ -239,68 +279,46 @@ final class HumanTrainingClientTest {
         HumanTechniqueHost.bodyChanged(player.getUUID());
     }
 
-    private static int spawnCamera(MinecraftServer host, Drill drill) {
-        // 隐身、不落地的盔甲架当侧面机位，在人和器械连线的正东，朝西略往下看。
-        ServerPlayer player = player(host);
-        double middleZ = drill.basin() ? (player.getZ() + BASIN.getZ() + 0.5) / 2 : player.getZ();
-        var camera = new ArmorStand(EntityTypes.ARMOR_STAND, player.level());
-        camera.snapTo(player.getX() + CAMERA_EAST, STAND_Y, middleZ, CAMERA_YAW, CAMERA_PITCH);
-        camera.setYHeadRot(CAMERA_YAW);
-        camera.setYBodyRot(CAMERA_YAW);
-        camera.setInvisible(true /* invisible */);
-        camera.setNoGravity(true /* noGravity */);
-        player.level().addFreshEntity(camera);
-        return camera.getId();
+    private static FixedCamera.Pose pose(Drill drill, View view) {
+        // 从人和器械连线的中点沿视线往后退，侧面、正面一样远，两边拼在一起人一样大。
+        double middleZ = drill.prop() == Prop.SAND_BASIN || drill.prop() == Prop.STEP
+                ? (drill.standZ() + BASIN.getZ() + 0.5) / 2 : drill.standZ();
+        var aim = new Vec3(0.5, STAND_Y + CAMERA_AIM_HEIGHT, middleZ);
+        var back = Vec3.directionFromRotation(CAMERA_PITCH, view.yaw()).scale(-CAMERA_DISTANCE);
+        return new FixedCamera.Pose(aim.add(back), view.yaw(), CAMERA_PITCH, CAMERA_FOV);
     }
 
-    private static void clear(MinecraftServer host, int camera) {
-        // 收掉机位和砂盆，下一门从干净场地起。
-        var entity = host.overworld().getEntity(camera);
-        if (entity != null) {
-            entity.discard();
-        }
+    private static void clear(MinecraftServer host) {
+        // 收掉砂盆、台阶，下一门从干净场地起。
         host.overworld().removeBlock(BASIN, false /* moving */);
     }
 
-    private static void shots(ClientGameTestContext context, Drill drill, int camera, int frame) {
-        // 这一刻侧面、正面各一张（不画界面），每五刻再补一张第一人称（画手和手里的石锁；PA 这两段不管第一人称，是原版拿法）。
-        shot(context, SIDE, camera, false /* hud */, drill.tag() + "-" + SIDE.tag(), frame);
-        shot(context, FRONT, camera, false /* hud */, drill.tag() + "-" + FRONT.tag(), frame);
-        if (frame % FIRST_PERSON_EVERY == 0) {
-            shot(context, FIRST, camera, true /* hud */, drill.tag() + "-" + FIRST.tag(),
-                    frame / FIRST_PERSON_EVERY);
+    private static void shots(ClientGameTestContext context, Drill drill, int frame) {
+        // 这一刻侧面、正面各一张（不画界面），再补一张第一人称（画界面、手和手里的器械）。
+        for (View view : List.of(SIDE, FRONT)) {
+            context.runOnClient(client -> {
+                FixedCamera.pose = pose(drill, view);
+                client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                if (!client.gui.hud.isHidden()) {
+                    client.gui.hud.toggle();
+                }
+            });
+            shot(context, drill, view.tag(), frame);
         }
         context.runOnClient(client -> {
-            SideCamera.active = false;
-            client.setCameraEntity(client.player);
-        });
-    }
-
-    private static void shot(ClientGameTestContext context, View view, int camera, boolean hud,
-                             String prefix, int frame) {
-        // 换机位和界面显隐后截一张；侧面机位打开补画本地玩家的开关。俯仰一直是平视：改俯仰会发给服务端，侧面、正面里的人会跟着点头。
-        context.runOnClient(client -> {
-            client.options.setCameraType(view.type());
-            if (view.side()) {
-                aim(client.level.getEntity(camera));
-            }
-            SideCamera.active = view.side();
-            client.setCameraEntity(view.side() ? client.level.getEntity(camera) : client.player);
-            if (client.gui.hud.isHidden() == hud) {
+            FixedCamera.pose = null;
+            client.options.setCameraType(CameraType.FIRST_PERSON);
+            if (client.gui.hud.isHidden()) {
                 client.gui.hud.toggle();
             }
         });
-        context.takeScreenshot(TestScreenshotOptions.of(String.format("training-%s-%04d", prefix, frame))
-                .disableCounterPrefix());
+        shot(context, drill, FIRST_PERSON, frame);
     }
 
-    private static void aim(Entity camera) {
-        // 客户端的盔甲架不一定带上服务端摆的朝向，借它眼睛看之前在客户端再摆一次：朝西、略往下，当前刻与上一刻都摆，免得插值转头。
-        camera.setYRot(CAMERA_YAW);
-        camera.setXRot(CAMERA_PITCH);
-        camera.yRotO = CAMERA_YAW;
-        camera.xRotO = CAMERA_PITCH;
-        camera.setYHeadRot(CAMERA_YAW);
+    private static void shot(ClientGameTestContext context, Drill drill, String view, int frame) {
+        // 按练法、机位、帧号起名截一张，拼片时按文件名排序就是时间顺序。
+        context.takeScreenshot(TestScreenshotOptions.of(
+                String.format("training-%s-%s-%04d", drill.tag(), view, frame)).disableCounterPrefix());
     }
 
     private static boolean playing(ClientGameTestContext context, String clip) {

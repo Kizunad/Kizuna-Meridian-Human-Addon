@@ -247,6 +247,21 @@ GameTest 使用 10 m/s，验证服务端为 0.5 格/tick，并检查同步标记
 开始吐纳与设置自动吐纳的请求都返回 `ORGAN_BUSY`，结束与查看照常。脾炼期间中焦储备暂停入库，
 已完成的储备产物照常扫入外壁，外壁取用和主动动员不受影响，见[中焦周天](Middle-Jiao-Cultivation.md#脾与外壁)。
 
+## 练身器械
+
+练身卷（基础功法附属）这类练法要器械时，功法目录写一段 `block_work`，`processor_id` 指向 Human 的器械表
+`meridian-human-drills.toml`（首次启动写进配置目录，已有文件不覆盖）。表里每节恰写一种要求：`held_item_tag`
+主手要拿着这个物品标签里的东西，每个事件都查，放下就中断；`block_in_front_tag` 面前（水平 45° 以内、够得着）
+要有这个方块标签里的方块，第一个事件锁定，之后被挖掉就中断；`step_in_front_tag` 正前方脚下那一格要是
+这个方块标签里的方块，顶面比脚下高半格（上半砖、双层砖不算），上面两格没有碰撞箱；第一个事件锁定，之后被挖掉或顶上被堵就中断。
+`refusal_key` 是起手不合要求时快捷栏上方的提示。
+不合要求时处理器拒绝，功法库以 `EFFECT_REJECTED` 结束施放，练法不记。表外的处理器 ID 交给别的附属。
+
+随包四节：举石锁（主手 `meridian_human_host:stone_locks`）、铁砂掌（面前 `meridian_human_host:sand_basins`）、
+平举水桶（主手 `meridian_human_host:drill_water_buckets`，默认只有原版水桶）、
+踏阶（面前 `meridian_human_host:drill_steps`，默认是原版全部台阶）。
+换器械改标签或标签文件；加一门同类练法加一节，再在功法目录写同名 `processor_id`。练完长什么在 `meridian-human-growth.toml` 的 `[methods]`。
+
 ## 取消与组织占用
 
 Fabric 断线和停服事件显式排序：先由功法库默认阶段调用取消，再由 Human 结束自己的活动、撤销认领。

@@ -1,0 +1,28 @@
+# 练身器械：功法目录（如基础功法·练身卷）里 block_work 写的 processor_id → 练这一门要什么。改完重启服务器；已有文件不覆盖。
+# 每节恰写一种要求：
+#   held_item_tag      主手要拿着这个物品标签里的东西，整套里每个事件都查，放下就中断；
+#   block_in_front_tag 面前（水平 45° 以内、够得着）要有这个方块标签里的方块，第一个事件锁定，之后被挖掉就中断；
+#   step_in_front_tag  正前方脚下那一格要是这个方块标签里的方块，而且顶面比脚下高半格（上半砖、双层砖不算）、
+#                      上面两格空着能站人；第一个事件锁定，之后被挖掉、顶上被堵就中断。
+# refusal_key 是起手不合要求时在快捷栏上方提示的语言键。
+# 换器械：改这里的标签，或者改标签文件里列的物品/方块；加一门同类练法：加一节，再在功法目录里写同名 processor_id。
+
+# 举石锁：主手拿石锁。
+[drills."meridian_human_host:stone_lock_lift"]
+held_item_tag = "meridian_human_host:stone_locks"
+refusal_key = "message.meridian_human_host.stone_lock_lift.no_lock"
+
+# 铁砂掌：面前放砂盆。
+[drills."meridian_human_host:sand_palm"]
+block_in_front_tag = "meridian_human_host:sand_basins"
+refusal_key = "message.meridian_human_host.sand_palm.no_basin"
+
+# 平举水桶：主手拿一桶水（标签里默认只有原版水桶）。
+[drills."meridian_human_host:water_bucket_hold"]
+held_item_tag = "meridian_human_host:drill_water_buckets"
+refusal_key = "message.meridian_human_host.water_bucket_hold.no_bucket"
+
+# 踏阶：正前方放一级半格台阶（标签里默认是原版全部台阶，放成下半砖）。
+[drills."meridian_human_host:step_up"]
+step_in_front_tag = "meridian_human_host:drill_steps"
+refusal_key = "message.meridian_human_host.step_up.no_step"

@@ -141,6 +141,11 @@ loom {
             }
             if (providers.gradleProperty('humanTestTraining').isPresent()) {
                 vmArg '-Dmeridian.human.testTraining=true'
+                // 只拍点到的几门：-PhumanTestTraining=bucket,frog；不写值就全拍。
+                def drills = providers.gradleProperty('humanTestTraining').get()
+                if (!(drills in ['', 'true'])) {
+                    vmArg "-Dmeridian.human.trainingDrills=${drills}"
+                }
             }
             programArgs '--width', '1280', '--height', '960'
         }

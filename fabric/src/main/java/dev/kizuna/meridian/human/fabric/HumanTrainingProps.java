@@ -44,6 +44,9 @@ public final class HumanTrainingProps {
     /** 铁砂掌认的砂盆；功法目录的 block_tags 写这个标签。 */
     public static final TagKey<Block> SAND_BASINS = TagKey.create(Registries.BLOCK,
             Identifier.fromNamespaceAndPath(HumanWhetstone.NAMESPACE, "sand_basins"));
+    /** 踏阶认的台阶方块（默认原版全部台阶）；高度另查，只有下半砖算。 */
+    public static final TagKey<Block> DRILL_STEPS = TagKey.create(Registries.BLOCK,
+            Identifier.fromNamespaceAndPath(HumanWhetstone.NAMESPACE, "drill_steps"));
     // 外形按模型外框取（像素）：石锁锁身 3~13、高 12.5（含提梁）；砂盆八角外沿 1~15、高 6.75。
     private static final VoxelShape STONE_LOCK_SHAPE = Shapes.or(Block.box(3, 0, 4.5, 13, 6.5, 11.5),
             Block.box(4.5, 6.5, 6.75, 11.5, 12.5, 9.25));

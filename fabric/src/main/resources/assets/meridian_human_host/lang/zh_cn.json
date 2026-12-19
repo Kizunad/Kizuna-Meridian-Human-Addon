@@ -54,5 +54,7 @@
   "block.meridian_human_host.stone_lock": "石锁",
   "block.meridian_human_host.sand_basin": "铁砂盆",
   "message.meridian_human_host.stone_lock_lift.no_lock": "要把石锁拿在主手",
+  "message.meridian_human_host.water_bucket_hold.no_bucket": "要把一桶水拿在主手",
+  "message.meridian_human_host.step_up.no_step": "面前要有一级台阶",
   "message.meridian_human_host.sand_palm.no_basin": "要站在砂盆跟前、面朝砂盆"
 }

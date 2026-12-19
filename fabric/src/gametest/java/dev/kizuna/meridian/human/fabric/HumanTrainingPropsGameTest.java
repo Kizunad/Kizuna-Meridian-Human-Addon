@@ -8,11 +8,14 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * 练身器械和日常练法经正式玩家宿主走一遍：石锁、砂盆是有形方块（不是整块）；铁砂掌找得到面前的砂盆、背对时找不到；
- * 闭气潜水按份记、当天记满 20 份后不再记，第二天从头记。
+ * 踏阶认正前方一格顶面实心、上面两格空着的台阶；闭气潜水按份记、当天记满 20 份后不再记，第二天从头记。
  */
 public final class HumanTrainingPropsGameTest {
     private static final long MILLIS_PER_TICK = 50;
@@ -49,13 +52,46 @@ public final class HumanTrainingPropsGameTest {
         try (var fixture = new HumanTechniqueTestPlayer(context)) {
             Vec3 feet = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(1, 1, 1)));
             fixture.player.snapTo(feet.x, feet.y, feet.z, FACING_SOUTH, 0);
-            var found = HumanTrainingDrills.basinInFront(fixture.player, REACH);
+            var found = HumanTrainingDrills.blockInFront(fixture.player, REACH, HumanTrainingProps.SAND_BASINS);
             context.assertTrue(found.isPresent() && found.get().equals(context.absolutePos(basin)),
                     "面朝砂盆没找到：" + found);
             fixture.player.snapTo(feet.x, feet.y, feet.z, FACING_NORTH, 0);
-            context.assertTrue(HumanTrainingDrills.basinInFront(fixture.player, REACH).isEmpty(), "背对砂盆也找到了");
+            context.assertTrue(HumanTrainingDrills.blockInFront(fixture.player, REACH, HumanTrainingProps.SAND_BASINS)
+                    .isEmpty(), "背对砂盆也找到了");
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void stepUpNeedsABottomSlabWithRoomAbove(GameTestHelper context) {
+        // 人站在 (1,1,1) 面朝南：正南一块下半砖算台阶；顶上压一格石头、换成上半砖、双层砖、整块石头、挖空，都不算。
+        BlockPos step = new BlockPos(1, 1, 2);
+        var slab = Blocks.STONE_SLAB.defaultBlockState();
+        try (var fixture = new HumanTechniqueTestPlayer(context)) {
+            Vec3 feet = Vec3.atBottomCenterOf(context.absolutePos(new BlockPos(1, 1, 1)));
+            fixture.player.snapTo(feet.x, feet.y, feet.z, FACING_SOUTH, 0);
+            BlockPos ahead = fixture.player.blockPosition().relative(fixture.player.getDirection());
+            context.assertTrue(ahead.equals(context.absolutePos(step)), "正前方算错了：" + ahead);
+            context.setBlock(step, slab);
+            context.assertTrue(isStep(fixture, ahead), "下半砖不算台阶");
+            context.setBlock(step.above(2), Blocks.STONE);
+            context.assertFalse(isStep(fixture, ahead), "台阶顶上被堵还算台阶");
+            context.setBlock(step.above(2), Blocks.AIR);
+            context.setBlock(step, slab.setValue(SlabBlock.TYPE, SlabType.TOP));
+            context.assertFalse(isStep(fixture, ahead), "上半砖也算半格台阶");
+            context.setBlock(step, slab.setValue(SlabBlock.TYPE, SlabType.DOUBLE));
+            context.assertFalse(isStep(fixture, ahead), "双层砖也算半格台阶");
+            context.setBlock(step, Blocks.STONE);
+            context.assertFalse(isStep(fixture, ahead), "整块石头也算半格台阶");
+            context.setBlock(step, Blocks.AIR);
+            context.assertFalse(isStep(fixture, ahead), "空地也算台阶");
+        }
+        context.succeed();
+    }
+
+    private static boolean isStep(HumanTechniqueTestPlayer fixture, BlockPos pos) {
+        // 用随包的踏阶标签查这一格。
+        return HumanTrainingDrills.isStep(fixture.player, pos, HumanTrainingProps.DRILL_STEPS);
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)

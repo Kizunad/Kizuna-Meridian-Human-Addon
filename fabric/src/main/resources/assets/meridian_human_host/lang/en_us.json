@@ -54,5 +54,7 @@
   "block.meridian_human_host.stone_lock": "Stone Lock",
   "block.meridian_human_host.sand_basin": "Iron Sand Basin",
   "message.meridian_human_host.stone_lock_lift.no_lock": "Hold a stone lock in your main hand",
+  "message.meridian_human_host.water_bucket_hold.no_bucket": "Hold a water bucket in your main hand",
+  "message.meridian_human_host.step_up.no_step": "You need a step (a bottom slab) in front of you",
   "message.meridian_human_host.sand_palm.no_basin": "Stand facing an iron sand basin"
 }

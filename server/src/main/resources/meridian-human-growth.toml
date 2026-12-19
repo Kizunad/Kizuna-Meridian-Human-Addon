@@ -131,7 +131,7 @@ keep_fraction = 1.0
 #   部位两项（part_hp / part_hardness）写 parts，器官各项（organ_*）写 organs，列出 ID；
 #   load 是每个被选中的对象各记多少负荷，单位同上面 load_per_growth。
 # 占位量级（12-16 orch：调到面板上看得见）：练完一次、完全长成后，肌肉 +2%，部位血量 / 硬度 +0.5 点（硬度 0.5 点 = 钝击减伤 1%）。
-# 功法所在的附属没装时，这一条只是不会触发。练法清单和数值都待用户定，下面两种是先打通用的推荐：
+# 功法所在的附属没装时，这一条只是不会触发。练一次长多少：用户 12-18 定，按现在的量。
 
 # 蹲马步（行脚帮腿法，原地扎马 30 秒）：长两腿力量，和大腿、小腿的血量上限。
 [methods."meridian_peddler:horse_stance"]
@@ -151,6 +151,23 @@ muscle_strength = { tissue_tag = "human:arm_muscle", tissues = ["left_pectoralis
 # 铁砂掌（基础功法·练身卷，对着砂盆插掌 30 秒）：长两手的硬度。
 [methods."meridian_basic_techniques:sand_palm"]
 part_hardness = { parts = ["left_hand", "right_hand"], load = 250000.0 }
+
+# 平举水桶（基础功法·练身卷，主手拿一桶水、双手捧着前平举静持 30 秒）：长两臂耐力。器械要求在 meridian-human-drills.toml。
+[methods."meridian_basic_techniques:water_bucket_hold"]
+muscle_endurance = { tissue_tag = "human:arm_muscle", load = 62500.0 }
+
+# 蛙跳（基础功法·练身卷，原地深蹲纵跳 30 秒，不要器械）：长两腿爆发。
+[methods."meridian_basic_techniques:frog_jump"]
+muscle_burst = { tissue_tag = "human:leg_muscle", load = 62500.0 }
+
+# 踏阶（基础功法·练身卷，对着面前一级半格台阶上去下来 30 秒）：长两腿耐力。
+[methods."meridian_basic_techniques:step_up"]
+muscle_endurance = { tissue_tag = "human:leg_muscle", load = 62500.0 }
+
+# 急踏调息（基础功法·练身卷，4 轮 × 6 秒急踏 + 4 秒调息，约 40 秒）：长心的恢复（疲劳回落得快），附带一点心的耐力。
+[methods."meridian_basic_techniques:high_knee_breath"]
+organ_recovery = { organs = ["heart"], load = 20000.0 }
+organ_endurance = { organs = ["heart"], load = 5000.0 }
 
 # 下面三种不是一次练完一套，而是按时长记份：每做满 [timed] 里写的秒数记一份这里的负荷。
 # 吐纳：运功（吐纳法）每满一段记一份，长肺的吸纳。
@@ -185,7 +202,7 @@ daily_cap = 20
 # fatigue_weight：按起式那一刻被练肌肉（器官按器官自己）的疲劳打折，系数 = 1 − fatigue_weight × 疲劳比例；0.8 = 全累时只剩两成。
 # injury_mode：伤处怎么算。"cutoff" = 收势时部位、组织或器官血量低于 injured_below 就这一项不记；
 #              "scaled" = 渐变，满血全记、血量降到 injured_below 及以下不记，中间按比例（0.75 时 87.5% 血记一半）。
-# 数值和用哪一种待用户定。
+# 用户 12-18 定：越累长得越少、累到头剩两成；伤处这一次不长。算不算伤的血量线 injured_below 是占位，待用户定。
 [method_body]
 fatigue_weight = 0.8
 injury_mode = "cutoff"

@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.human.server;
 
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.MuscleStat;
+import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.OrganStat;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.PartState;
@@ -18,6 +19,9 @@ public final class HumanMethodBodyTest {
     private static final HumanGrowthRules RULES = HumanGrowthRules.defaults();
     private static final String LIFT = "meridian_basic_techniques:stone_lock_lift";
     private static final String SAND_PALM = "meridian_basic_techniques:sand_palm";
+    private static final String BUCKET = "meridian_basic_techniques:water_bucket_hold";
+    private static final String FROG = "meridian_basic_techniques:frog_jump";
+    private static final String HEART_DRILL = "meridian_basic_techniques:high_knee_breath";
     private static final double TOLERANCE = 1e-6;
 
     @Test
@@ -32,6 +36,35 @@ public final class HumanMethodBodyTest {
                 load -> load.target().getMuscle().getTissueId(), load -> 1.0)), Map.of());
         assertTrue(HumanTraining.methodLoads(body, LIFT, RULES, exhausted).stream()
                 .allMatch(load -> Math.abs(load.load() - 62500 * 0.2) < TOLERANCE));
+    }
+
+    @Test
+    public void bucketHoldBuildsArmEnduranceAndFrogJumpLegBurst() {
+        // 平举水桶记两臂六块肌肉的耐力，蛙跳记两腿六块肌肉的爆发，各记满一份。
+        BodySnapshot body = adult(0);
+        var bucket = HumanTraining.methodLoads(body, BUCKET, RULES);
+        assertEquals(6, bucket.size());
+        assertTrue(bucket.stream().allMatch(load -> load.target().getMuscle().getStat() == MuscleStat.MUSCLE_ENDURANCE
+                && Math.abs(load.load() - 62500) < TOLERANCE));
+        var frog = HumanTraining.methodLoads(body, FROG, RULES);
+        assertEquals(6, frog.size());
+        assertTrue(frog.stream().allMatch(load -> load.target().getMuscle().getStat() == MuscleStat.MUSCLE_BURST
+                && Math.abs(load.load() - 62500) < TOLERANCE));
+    }
+
+    @Test
+    public void highKneeBreathGrowsHeartRecoveryAndATouchOfEndurance() {
+        // 急踏调息只练心：恢复记 20000，耐力记 5000；起式时心累一半，两项都按 1 − 0.8 × 0.5 = 0.6 打折。
+        BodySnapshot body = adult(0);
+        var fresh = HumanTraining.methodLoads(body, HEART_DRILL, RULES);
+        assertEquals(Map.of(OrganStat.ORGAN_RECOVERY, 20000.0, OrganStat.ORGAN_ENDURANCE, 5000.0), fresh.stream()
+                .filter(load -> load.target().getOrgan().getOrganId().equals("heart"))
+                .collect(Collectors.toMap(load -> load.target().getOrgan().getStat(), HumanGrowth.Load::load)));
+        assertEquals(2, fresh.size());
+        var halfTired = new HumanTraining.Readiness(Map.of(), Map.of("heart", 0.5));
+        assertTrue(HumanTraining.methodLoads(body, HEART_DRILL, RULES, halfTired).stream()
+                .allMatch(load -> load.target().getOrgan().getStat() == OrganStat.ORGAN_RECOVERY
+                        ? Math.abs(load.load() - 12000) < TOLERANCE : Math.abs(load.load() - 3000) < TOLERANCE));
     }
 
     @Test
