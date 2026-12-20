@@ -6,6 +6,6 @@
     "StaggerItemMixin", "StaggerBlockMixin", "PlayerDownPoseMixin", "ControlPacketMixin", "ControlMenuMixin",
     "GuardSprintMixin", "TechniqueTransferMixin", "SleepNaturalHealingMixin"],
   "client": ["ControlInputMixin", "ControlInputAccess", "ControlKeysMixin", "ControlMouseMixin", "ControlScreenMixin",
-    "GuardSprintClientMixin"],
+    "GuardSprintClientMixin", "DrillCameraMixin", "DrillBodyMixin"],
   "injectors": {"defaultRequire": 1}
 }

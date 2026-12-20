@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.human.fabric.client.DrillCameraFaults;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.MeridianProtocol;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.FatigueRelief;
@@ -8,6 +9,7 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.BodyCommand;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
+import dev.kizuna.meridian.technique.server.TechniqueState;
 import dev.kizuna.playeranimation.client.PlayerAnimationClient;
 import dev.kizuna.playeranimation.client.PlayerPlayback;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -41,7 +43,8 @@ import java.util.UUID;
  * （急踏调息一圈 10 秒，只录一遍），再打断起手录收势，核 PA 先播保持动作、停下后接放 {@code _exit}。
  *
  * <p>功法在 Basic 的练身卷里，要带 Basic 的树一起跑（kz client … guard --with wt-basic…）。每刻侧面、正面各截一张，
- * 第一人称也每刻一张；拼片时按文件名排序。录制时世界刻冻住、每帧走一刻，一帧正好一刻（20 帧每秒即原速）。只在 {@code -Dmeridian.human.testTraining=true} 时由
+ * 第一人称每刻开着界面、关掉界面各一张；拼片时按文件名排序。
+ * 录制时世界刻冻住、每帧走一刻，一帧正好一刻（20 帧每秒即原速）。只在 {@code -Dmeridian.human.testTraining=true} 时由
  * {@link HumanGuardClientTest} 转进来。</p>
  */
 final class HumanTrainingClientTest {
@@ -60,6 +63,9 @@ final class HumanTrainingClientTest {
     private static final int MAX_FATIGUE_DOSES = 32;
     /** 收势要在打断后这么多刻内出现在客户端。 */
     private static final int EXIT_DEADLINE_TICKS = 6;
+    private static final long MILLIS_PER_TICK = 50;
+    /** 等一门练法冷却好最多这么多刻；踏阶现在冷却 43 秒，即 860 刻。 */
+    private static final int COOLDOWN_DEADLINE_TICKS = 1200;
     /** 停下后逐刻把 PA 在播剪辑写进结果文件，这么多刻。 */
     private static final int TRACE_TICKS = 16;
     /** 砂盆在玩家正前方这一格；玩家贴着砂盆的碰撞箱站，盆心离人约 0.74 格（碰撞箱从 1 像素起，人半宽 0.3）。 */
@@ -67,12 +73,26 @@ final class HumanTrainingClientTest {
     private static final double BASIN_STAND_Z = 1 + 1.0 / 16 - 0.3 - 0.001;
     /** 踏阶的半格台阶也摆在砂盆那一格；人离台阶前沿 0.4 格，和 PA step_up 的落脚点对上。 */
     private static final double STEP_STAND_Z = 0.6;
-    /** 侧面、正面镜头对着人身上这么高的一点（格），离它这么远，略往下看。 */
-    private static final double CAMERA_AIM_HEIGHT = 1.25;
-    private static final double CAMERA_DISTANCE = 5.4;
+    /** 侧面、正面镜头都略往下看，俯角和竖向视场角（度）。 */
     private static final float CAMERA_PITCH = 8;
-    /** 竖向视场角（度）；这个距离上画面高约 2.9 格，站着的人占六成多，蛙跳腾空也不出画。 */
     private static final float CAMERA_FOV = 30;
+
+    /** 侧面、正面镜头的取景：对着人身上多高的一点（格）、离它多远。 */
+    private enum Framing {
+        /** 画面高约 2.6 格，站着的人占七成，站上半格台阶头也不出画。 */
+        CLOSE(1.15, 4.8),
+        /** 画面高约 2.9 格，站着的人占六成多，留出蛙跳腾空的高度。 */
+        LEAP(1.25, 5.4);
+
+        private final double aimHeight;
+        private final double distance;
+
+        /** 记下这种取景的对准高度和距离。 */
+        Framing(double aimHeight, double distance) {
+            this.aimHeight = aimHeight;
+            this.distance = distance;
+        }
+    }
 
     /** 一门练法要的器械：主手拿什么、要不要在面前摆砂盆或台阶。 */
     private enum Prop {
@@ -97,6 +117,11 @@ final class HumanTrainingClientTest {
      */
     private record Drill(String tag, String technique, String hold, int holdTicks, int exitLength, double standZ,
                          Prop prop) {
+        /** 会腾空的蛙跳退远一点拍，其余都用近景。 */
+        Framing framing() {
+            return technique.equals(FROG) ? Framing.LEAP : Framing.CLOSE;
+        }
+
         String exit() {
             return hold + "_exit";
         }
@@ -116,6 +141,8 @@ final class HumanTrainingClientTest {
     private static final View SIDE = new View("sd", 90);
     private static final View FRONT = new View("fr", 180);
     private static final String FIRST_PERSON = "fp";
+    /** 关掉界面再拍的第一人称，用来和上面那张比手脚被状态图标挡了多少。 */
+    private static final String FIRST_PERSON_BARE = "fn";
 
     private HumanTrainingClientTest() {
         // 只有静态入口。
@@ -128,6 +155,9 @@ final class HumanTrainingClientTest {
             prepare(context, world);
             for (Drill drill : chosen()) {
                 lines.add(shoot(context, world.getServer(), drill));
+                if (drill.prop() == Prop.STEP) {
+                    lines.add(faults(context, world.getServer(), drill));
+                }
             }
             report(lines, null);
         } catch (RuntimeException | Error failure) {
@@ -178,6 +208,39 @@ final class HumanTrainingClientTest {
             freeze(context, server, false /* frozen */);
             server.runOnServer(HumanTrainingClientTest::clear);
         }
+    }
+
+    /** 练着踏阶时让起伏的两个入口各出一次错：按正式包行为不崩、镜头回到眼位；撤掉故障后起伏还在。 */
+    private static String faults(ClientGameTestContext context, TestServerContext server, Drill drill) {
+        awaitCooldown(context, server, drill);
+        server.runOnServer(host -> stage(host, drill));
+        server.runOnServer(HumanTrainingClientTest::rest);
+        context.getInput().lookAt(0, 0);
+        context.waitTicks(EQUIP_TICKS);
+        freeze(context, server, true /* frozen */);
+        try {
+            var cast = server.computeOnServer(host -> HumanGuardTestCatalog.start(player(host), drill.technique()));
+            check(cast.getPhase() == CastPhase.WARMUP, "故障段起式失败：" + cast);
+            context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
+            String result = DrillCameraFaults.run(context, () -> step(context, server));
+            server.runOnServer(host ->
+                    TechniqueFabric.service().interruptWarmup(player(host).getUUID(), cast.getCastId()));
+            return result;
+        } finally {
+            freeze(context, server, false /* frozen */);
+            server.runOnServer(HumanTrainingClientTest::clear);
+        }
+    }
+
+    private static void awaitCooldown(ClientGameTestContext context, TestServerContext server, Drill drill) {
+        // 同一门刚拍完还在冷却，按服务端记下的结束时刻等，目录改了冷却时长这里不用跟着改。
+        long readyMillis = server.computeOnServer(host -> {
+            var body = HumanTechniqueHost.effectBody(player(host).getUUID());
+            check(body != null, "玩家身体还没就绪");
+            return TechniqueState.read(body.snapshot()).getCooldownsOrDefault(drill.technique(), 0);
+        });
+        long readyTick = Math.ceilDiv(readyMillis, MILLIS_PER_TICK);
+        context.waitFor(client -> client.level.getGameTime() > readyTick, COOLDOWN_DEADLINE_TICKS);
     }
 
     private static String record(ClientGameTestContext context, TestServerContext server, Drill drill) {
@@ -283,8 +346,9 @@ final class HumanTrainingClientTest {
         // 从人和器械连线的中点沿视线往后退，侧面、正面一样远，两边拼在一起人一样大。
         double middleZ = drill.prop() == Prop.SAND_BASIN || drill.prop() == Prop.STEP
                 ? (drill.standZ() + BASIN.getZ() + 0.5) / 2 : drill.standZ();
-        var aim = new Vec3(0.5, STAND_Y + CAMERA_AIM_HEIGHT, middleZ);
-        var back = Vec3.directionFromRotation(CAMERA_PITCH, view.yaw()).scale(-CAMERA_DISTANCE);
+        var framing = drill.framing();
+        var aim = new Vec3(0.5, STAND_Y + framing.aimHeight, middleZ);
+        var back = Vec3.directionFromRotation(CAMERA_PITCH, view.yaw()).scale(-framing.distance);
         return new FixedCamera.Pose(aim.add(back), view.yaw(), CAMERA_PITCH, CAMERA_FOV);
     }
 
@@ -294,7 +358,7 @@ final class HumanTrainingClientTest {
     }
 
     private static void shots(ClientGameTestContext context, Drill drill, int frame) {
-        // 这一刻侧面、正面各一张（不画界面），再补一张第一人称（画界面、手和手里的器械）。
+        // 这一刻侧面、正面各一张（不画界面），再补两张第一人称：一张画界面，一张不画。
         for (View view : List.of(SIDE, FRONT)) {
             context.runOnClient(client -> {
                 FixedCamera.pose = pose(drill, view);
@@ -313,6 +377,8 @@ final class HumanTrainingClientTest {
             }
         });
         shot(context, drill, FIRST_PERSON, frame);
+        context.runOnClient(client -> client.gui.hud.toggle());
+        shot(context, drill, FIRST_PERSON_BARE, frame);
     }
 
     private static void shot(ClientGameTestContext context, Drill drill, String view, int frame) {

@@ -17,6 +17,7 @@
   "entrypoints": {
     "main": ["dev.kizuna.meridian.human.fabric.HumanFabric"],
     "client": ["dev.kizuna.meridian.human.fabric.client.HumanControlClient",
+      "dev.kizuna.meridian.human.fabric.client.HumanDrillCamera",
       "dev.kizuna.meridian.human.fabric.client.HumanGuardClient",
       "dev.kizuna.meridian.human.fabric.client.HumanTechniqueFeelClient",
       "dev.kizuna.meridian.human.fabric.client.HumanWhetstoneClient"],

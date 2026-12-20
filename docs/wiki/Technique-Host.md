@@ -262,6 +262,11 @@ GameTest 使用 10 m/s，验证服务端为 0.5 格/tick，并检查同步标记
 踏阶（面前 `meridian_human_host:drill_steps`，默认是原版全部台阶）。
 换器械改标签或标签文件；加一门同类练法加一节，再在功法目录写同名 `processor_id`。练完长什么在 `meridian-human-growth.toml` 的 `[methods]`。
 
+练踏阶、蛙跳时，本机第一人称镜头跟着剪辑里胯的高低起伏（`HumanDrillCamera`），
+走实际起落的多少由客户端配置 `config/meridian-human-client.toml` 的 `drill_camera_travel` 定（首次启动写出，默认 0.25，0 关掉，范围 0–1，重启游戏生效，损坏拒绝启动）；
+第一人称身体跟着镜头走同样一段，手脚留在动画调好的画面位置。实体位置和服务端判定不变。关掉原版“视角摇晃”就没有起伏，第三人称也没有。
+起伏在渲染路径上，正式包里出错只警告一次，这次运行不再加起伏，不崩游戏；开发和测试环境照抛（`DrillCameraGuard`，与 PA 的 `RenderGuard` 同一个环境开关）。
+
 ## 取消与组织占用
 
 Fabric 断线和停服事件显式排序：先由功法库默认阶段调用取消，再由 Human 结束自己的活动、撤销认领。
