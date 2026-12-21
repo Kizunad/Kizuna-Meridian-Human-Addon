@@ -33,6 +33,11 @@ public final class HumanMeridianGameTest {
     private static final double RESTING_OCCUPANCY = 0.7;
     private static final double DRAINED_OCCUPANCY = 0.3;
     private static final long RESTING_MILLIS = 5_000;
+    private static final long LAGGING_WINDOW_START_MILLIS = 60_000;
+    private static final long LAGGING_CLOCK_MILLIS = 1_000;
+    private static final double FIRST_LAGGING_AMOUNT = 0.4;
+    private static final double SECOND_LAGGING_AMOUNT = 0.3;
+    private static final double LEDGER_TOLERANCE = 1e-9;
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void regionReleaseSurvivesSaveAndCreditsOnlyAtWindowBoundary(GameTestHelper context) {
@@ -88,6 +93,65 @@ public final class HumanMeridianGameTest {
         context.assertTrue(BodyProtobuf.fromInventory(savedAgain.query(world,
                 RELEASE_COORDINATE, RELEASE_COORDINATE, nextWindowMillis)
                 .getInventory()).equals(expected), "重启或续窗重复入账");
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void releasesQueuedWhileTheClockLagsTheWindowCreditOnceAsTheirSum(GameTestHelper context) {
+        // GameTest 服务端每次启动游戏时间归零，没清的运行目录却会读回上一次的区域窗口：
+        // 时钟落在窗口起点之前，查询报 ENVIRONMENT_INTERVAL_INVALID。期间受理的释放要在时钟追过窗尾时
+        // 一次入账、数目等于期间累计，重发的同一请求不能再记一份，之后的窗口也不能再落。
+        var world = context.getLevel();
+        var state = new HumanWorldState();
+        var original = state.query(world, RELEASE_COORDINATE, RELEASE_COORDINATE, LAGGING_WINDOW_START_MILLIS);
+        context.assertTrue(original != null, "主世界区域未生成");
+        assertIntervalInvalid(context, state, LAGGING_CLOCK_MILLIS);
+        var first = laggingRelease(world, "gametest:lagging-release-1", FIRST_LAGGING_AMOUNT);
+        var second = laggingRelease(world, "gametest:lagging-release-2", SECOND_LAGGING_AMOUNT);
+        context.assertTrue(!state.release(first, world, LAGGING_CLOCK_MILLIS).getDuplicate(), "首笔释放被判为重试");
+        context.assertTrue(!state.release(second, world, LAGGING_CLOCK_MILLIS + 1).getDuplicate(), "次笔释放被判为重试");
+        context.assertTrue(state.release(first, world, LAGGING_CLOCK_MILLIS + 2).getDuplicate(), "落后期间重发未去重");
+        state.renewEnvironment(LAGGING_CLOCK_MILLIS + RELEASE_WINDOW_MILLIS);
+        assertIntervalInvalid(context, state, LAGGING_CLOCK_MILLIS + RELEASE_WINDOW_MILLIS);
+        long windowEnd = LAGGING_WINDOW_START_MILLIS + RELEASE_WINDOW_MILLIS;
+        state.renewEnvironment(windowEnd);
+        double originalQi = BodyProtobuf.fromInventory(original.getInventory()).totalQi();
+        double credited = BodyProtobuf.fromInventory(state.query(world, RELEASE_COORDINATE, RELEASE_COORDINATE,
+                windowEnd).getInventory()).totalQi() - originalQi;
+        context.assertTrue(Math.abs(credited - (FIRST_LAGGING_AMOUNT + SECOND_LAGGING_AMOUNT)) < LEDGER_TOLERANCE,
+                "落后期间的释放入账 " + credited + "，应为两笔之和 " + (FIRST_LAGGING_AMOUNT + SECOND_LAGGING_AMOUNT));
+        context.assertTrue(state.release(first, world, windowEnd + 1).getDuplicate(), "入账后重发未去重");
+        long nextWindowEnd = windowEnd + RELEASE_WINDOW_MILLIS;
+        state.renewEnvironment(nextWindowEnd);
+        double later = BodyProtobuf.fromInventory(state.query(world, RELEASE_COORDINATE, RELEASE_COORDINATE,
+                nextWindowEnd).getInventory()).totalQi() - originalQi;
+        context.assertTrue(Math.abs(later - credited) < LEDGER_TOLERANCE, "下一个窗口又落了 " + (later - credited));
+        context.succeed();
+    }
+
+    private static void assertIntervalInvalid(GameTestHelper context, HumanWorldState state, long millis) {
+        // 时钟仍在窗口起点之前：查询必须明确拒绝，不能返回一个没算进待入账的库存。
+        try {
+            state.query(context.getLevel(), RELEASE_COORDINATE, RELEASE_COORDINATE, millis);
+        } catch (dev.kizuna.meridian.error.MeridianErrors.IntakeRejected rejected) {
+            context.assertTrue(rejected.code() == FailureCode.ENVIRONMENT_INTERVAL_INVALID,
+                    "落后时钟的查询失败码不对：" + rejected.code());
+            return;
+        }
+        throw new AssertionError("时钟落在窗口之前，查询却没有拒绝（" + millis + " ms）");
+    }
+
+    private static RegionRelease laggingRelease(net.minecraft.server.level.ServerLevel world, String id, double amount) {
+        var qi = new QiInventory(List.of(new Qi(Qi.QiAttribute.of("qi_variants:wither"), amount, GAS_RELEASE_DENSITY)));
+        var position = RegionQuery.newBuilder()
+                .setDimensionId(world.dimension().identifier().toString())
+                .setBlockX(RELEASE_COORDINATE)
+                .setBlockZ(RELEASE_COORDINATE)
+                .build();
+        return RegionRelease.newBuilder()
+                .setPosition(position)
+                .setReleaseId(id)
+                .setReleasedQi(BodyProtobuf.toInventory(qi))
+                .build();
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
