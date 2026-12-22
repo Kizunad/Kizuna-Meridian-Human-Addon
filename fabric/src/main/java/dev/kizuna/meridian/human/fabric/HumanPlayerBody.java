@@ -19,6 +19,7 @@ import dev.kizuna.meridian.human.server.HumanAgingRules;
 import dev.kizuna.meridian.human.server.HumanErrors;
 import dev.kizuna.meridian.human.server.HumanGrowth;
 import dev.kizuna.meridian.human.server.HumanGrowthRules;
+import dev.kizuna.meridian.human.server.HumanMeals;
 import dev.kizuna.meridian.human.server.HumanTraining;
 import dev.kizuna.meridian.human.server.HumanOpening;
 import dev.kizuna.meridian.human.server.HumanOrganRefining;
@@ -1012,6 +1013,23 @@ final class HumanPlayerBody {
         change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
         return change.isPresent();
     }
+
+    /** 吃完一样东西：先读脾现在的进食收益，再把这一份记进成长账。 */
+    Meal recordMeal(long millis, String foodId, long day) {
+        // 收益按吃之前的账算；身体死了什么也不记、也没有收益。
+        millis = notBeforeResume(millis);
+        settle(millis);
+        var body = dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot());
+        if (body.getVitality().getDead()) {
+            return new Meal(0, false);
+        }
+        var change = HumanMeals.eat(body, foodId, day, HumanGrowthRules.configured());
+        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        return new Meal(HumanMeals.digestion(body), change.isPresent());
+    }
+
+    /** 一顿饭的结果：脾的进食收益比例，和成长账有没有变。 */
+    record Meal(double digestion, boolean recorded) { }
 
     void syncGrowth(long millis) {
         // 成长账懒结算到现在（巩固与衰减），再把部位血量成长按差额写进上限；没有成长账的身体什么也不做。

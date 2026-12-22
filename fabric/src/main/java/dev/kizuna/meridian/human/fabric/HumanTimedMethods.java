@@ -54,9 +54,14 @@ final class HumanTimedMethods {
         RUNS.remove(playerId);
     }
 
+    static long day(MinecraftServer server) {
+        // 游戏日号，每日递减和封顶都按它；睡觉跳夜也算跨日。
+        return server.overworld().getOverworldClockTime() / TICKS_PER_DAY;
+    }
+
     private static void tick(MinecraftServer server) {
         var rules = HumanGrowthRules.configured();
-        long day = server.overworld().getOverworldClockTime() / TICKS_PER_DAY;
+        long day = day(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             HumanPlayerBody body = HumanTechniqueHost.effectBody(player.getUUID());
             if (body == null || !player.isAlive() || player.isSpectator()) {

@@ -4,7 +4,7 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": ["TechniqueHandSwingMixin", "TechniqueArrowMixin", "TechniqueProjectileShieldMixin",
     "StaggerItemMixin", "StaggerBlockMixin", "PlayerDownPoseMixin", "ControlPacketMixin", "ControlMenuMixin",
-    "GuardSprintMixin", "TechniqueTransferMixin", "SleepNaturalHealingMixin"],
+    "GuardSprintMixin", "TechniqueTransferMixin", "SleepNaturalHealingMixin", "FoodEatenMixin"],
   "client": ["ControlInputMixin", "ControlInputAccess", "ControlKeysMixin", "ControlMouseMixin", "ControlScreenMixin",
     "GuardSprintClientMixin", "DrillCameraMixin", "DrillBodyMixin"],
   "injectors": {"defaultRequire": 1}

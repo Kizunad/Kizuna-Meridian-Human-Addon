@@ -138,6 +138,15 @@ public final class HumanGrowthRules {
         }
     }
 
+    /**
+     * 饮食的每日封顶：杂食当天最多记 dailyKinds 样不同的食物，同一样长身体的食物当天最多记 dailyServings 份。
+     * 0 = 这一路关掉。
+     */
+    public record Meals(int dailyKinds, int dailyServings) {
+        /** 整节不写时饮食什么也不长。 */
+        static final Meals OFF = new Meals(0, 0);
+    }
+
     private static final Set<String> TRAINING_KEYS = Set.of("strength", "burst", "endurance", "part_hp",
             "part_hardness");
     private final Map<Kind, Target> targets;
@@ -149,11 +158,12 @@ public final class HumanGrowthRules {
     private final Map<String, java.util.List<MethodGrant>> methods;
     private final MethodBody methodBody;
     private final Map<String, Timed> timed;
+    private final Meals meals;
 
     private HumanGrowthRules(Map<Kind, Target> targets, CapMode capMode, Map<GrowthSource, Double> sourceShares,
                              Hardness hardness, double deathKeepFraction, Map<String, TrainingWeights> training,
                              Map<String, java.util.List<MethodGrant>> methods, MethodBody methodBody,
-                             Map<String, Timed> timed) {
+                             Map<String, Timed> timed, Meals meals) {
         // 规则只读，一次事务中途不会读到改过的值。
         this.targets = Map.copyOf(targets);
         this.capMode = capMode;
@@ -164,6 +174,13 @@ public final class HumanGrowthRules {
         this.methods = Map.copyOf(methods);
         this.methodBody = methodBody;
         this.timed = Map.copyOf(timed);
+        this.meals = meals;
+    }
+
+    /** 饮食（杂食、长身体的食物）的每日封顶。 */
+    public Meals meals() {
+        // 吃完一样东西时由 HumanMeals 读。
+        return meals;
     }
 
     /** 练法的身体规则（疲劳、伤处）。 */
@@ -254,7 +271,26 @@ public final class HumanGrowthRules {
         return new HumanGrowthRules(targets, capMode(caps), sourceShares(caps), hardness(hardnessTable),
                 fraction(death, "keep_fraction"), training(parsed.getTable("training")),
                 methods(parsed.getTable("methods")), methodBody(parsed.getTable("method_body")),
-                timed(parsed.getTable("timed")));
+                timed(parsed.getTable("timed")), meals(parsed.getTable("meals")));
+    }
+
+    private static Meals meals(TomlTable table) {
+        // 这一节可以整节不写；写了就两项都要写，只收不小于 0 的整数。
+        if (table == null) {
+            return Meals.OFF;
+        }
+        if (!table.keySet().equals(Set.of("daily_kinds", "daily_servings"))) {
+            throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+        }
+        return new Meals(count(table, "daily_kinds"), count(table, "daily_servings"));
+    }
+
+    private static int count(TomlTable table, String key) {
+        // 份数必须是不小于 0 的 int32 整数。
+        if (!(table.get(key) instanceof Long value) || value < 0 || value > Integer.MAX_VALUE) {
+            throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH_RULES);
+        }
+        return value.intValue();
     }
 
     private static MethodBody methodBody(TomlTable table) {

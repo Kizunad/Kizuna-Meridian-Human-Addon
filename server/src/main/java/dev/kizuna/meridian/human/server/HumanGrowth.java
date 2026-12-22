@@ -158,14 +158,22 @@ public final class HumanGrowth {
         }
         long now = now(body);
         BodyGrowth growth = settle(read(body), now, rules);
+        return Optional.of(command(record(body, growth, loads, source, sourceId, 1)));
+    }
+
+    /** 往已结算到现在的账里记一组负荷，每笔乘 factor。 */
+    static BodyGrowth record(BodySnapshot body, BodyGrowth settled, java.util.List<Load> loads, GrowthSource source,
+                             String sourceId, double factor) {
+        // 每笔都校验对象和数值，一笔不对整组不记。
+        BodyGrowth growth = settled;
         for (Load load : loads) {
             validate(body, load.target(), source, sourceId);
             if (!Double.isFinite(load.load()) || load.load() <= 0) {
                 throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH);
             }
-            growth = update(growth, load.target(), source, sourceId, now, 0, load.load());
+            growth = update(growth, load.target(), source, sourceId, now(body), 0, load.load() * factor);
         }
-        return Optional.of(command(growth));
+        return growth;
     }
 
     /**
@@ -187,14 +195,7 @@ public final class HumanGrowth {
         if (!(factor > 0)) {
             return Optional.empty();
         }
-        for (Load load : loads) {
-            validate(body, load.target(), GrowthSource.GROWTH_SOURCE_TRAINING, methodId);
-            if (!Double.isFinite(load.load()) || load.load() <= 0) {
-                throw HumanErrors.invalid(HumanErrors.INVALID_GROWTH);
-            }
-            growth = update(growth, load.target(), GrowthSource.GROWTH_SOURCE_TRAINING, methodId, now, 0,
-                    load.load() * factor);
-        }
+        growth = record(body, growth, loads, GrowthSource.GROWTH_SOURCE_TRAINING, methodId, factor);
         growth = growth.toBuilder().putDailyShares(methodId,
                 DailyShares.newBuilder().setDay(day).setCount(count + 1).build()).build();
         return Optional.of(command(growth));
@@ -423,7 +424,8 @@ public final class HumanGrowth {
         }
     }
 
-    private static long now(BodySnapshot body) {
+    static long now(BodySnapshot body) {
+        // 成长账一律按身体时钟记。
         return body.getSettledAt().getElapsedMillis();
     }
 

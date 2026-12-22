@@ -27,10 +27,12 @@ message HardnessDisplay {
   double max_fraction = 2; // 一个部位最多少掉的比例。
 }
 
-// 一门日常练法在某个游戏日记过的份数，用来做当天的递减和封顶。
+// 一门日常练法（或一样长身体的食物，键是物品 ID）在某个游戏日记过的份数，用来做当天的递减和封顶。
 message DailyShares {
   int64 day = 1; // 游戏日号（世界时间 ÷ 24000）。
   int32 count = 2;
+  // 只有杂食用：当天已经记过的食物物品 ID，同一样当天不再记。别的练法为空。
+  repeated string kinds = 3;
 }
 
 message GrowthEntry {

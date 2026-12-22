@@ -14,6 +14,8 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
  * 永久成长经正式玩家宿主走一遍：练完一次练法记进成长账；
@@ -67,6 +69,35 @@ public final class HumanGrowthGameTest {
             context.assertTrue(body.snapshot().revision() == revision, "没有差额还在提交");
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void eatingFeedsTheLedgerAndSpleenAddsSaturation(GameTestHelper context) {
+        // 走原版吃完的入口：熟牛肉记两臂六块肌肉（来源食物）和脾一份（杂食）；脾 +25% 后再吃，饱和度多给四分之一。
+        try (var fixture = new HumanTechniqueTestPlayer(context)) {
+            HumanPlayerBody body = fixture.body();
+            float plain = eatBeef(fixture.player);
+            var ledger = HumanGrowth.read(BodyProtobuf.toMessage(body.snapshot()));
+            long arms = ledger.getEntriesList().stream().filter(entry -> entry.getTarget().hasMuscle()
+                    && entry.getSource() == GrowthSource.GROWTH_SOURCE_FOOD).count();
+            long spleen = ledger.getEntriesList().stream().filter(entry -> entry.getTarget().hasOrgan()
+                    && entry.getTarget().getOrgan().getStat() == OrganStat.ORGAN_DIGESTION).count();
+            context.assertTrue(arms == 6 && spleen == 1, "吃熟牛肉记的账不对：" + ledger);
+            grant(body, GrowthTarget.newBuilder().setOrgan(OrganGrowth.newBuilder().setOrganId("spleen")
+                    .setStat(OrganStat.ORGAN_DIGESTION)).build(), 0.25);
+            float trained = eatBeef(fixture.player);
+            context.assertTrue(Math.abs(trained - plain * 1.25F) < 1e-3F,
+                    "脾练到 +25% 后饱和度该是 " + plain * 1.25F + "，实际 " + trained);
+        }
+        context.succeed();
+    }
+
+    private static float eatBeef(ServerPlayer player) {
+        // 从空饱和度吃一块熟牛肉，返回得到的饱和度；饱食度先放到 10，吃完不顶到上限。
+        player.getFoodData().setFoodLevel(10);
+        player.getFoodData().setSaturation(0);
+        new ItemStack(Items.COOKED_BEEF).finishUsingItem(player.level(), player);
+        return player.getFoodData().getSaturationLevel();
     }
 
     private static void grant(HumanPlayerBody body, GrowthTarget target, double amount) {

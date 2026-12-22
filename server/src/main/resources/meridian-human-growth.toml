@@ -82,7 +82,7 @@ decay_half_life_seconds = 0.0
 # 上限怎么分（rev 428 推荐「各来源各自一份 + 总上限」）：
 # mode = "per_source"：每个来源最多占 总上限 × 它的份额，所有来源合计仍不超过总上限；
 # mode = "shared"：所有来源共用总上限，先到先得，下面的份额不起作用。
-# 份额是占总上限的比例（0~1），各来源都要写；药按设计只给临时效果，所以份额 0。数值待用户定。
+# 份额是占总上限的比例（0~1），各来源都要写；药按设计只给临时效果，所以份额 0；食物天天都吃，先给保守的 0.2（待用户调）。数值待用户定。
 [caps]
 mode = "per_source"
 
@@ -91,7 +91,7 @@ training = 1.0
 technique = 0.6
 brew = 0.0
 pill = 0.6
-food = 0.6
+food = 0.2
 birth = 0.6
 
 # 部位硬度：在原版护甲之后、分到皮/肌/骨/器官之前结算。
@@ -182,6 +182,35 @@ organ_capacity = { organs = ["left_kidney", "right_kidney"], load = 3000.0 }
 [methods."meridian_human:poison"]
 organ_detox = { organs = ["liver"], load = 3000.0 }
 
+# 杂食：同一游戏日里每吃一样当天没记过的食物记一份，长脾的进食收益（同样的食物多给这个比例的饱和度）。
+# 重复吃同一样不算；一天记几样见 [meals]。占位量级：5 样 × 2000 = 1 万负荷，一天最多约 +1%。待用户调。
+[methods."meridian_human:varied_diet"]
+organ_digestion = { organs = ["spleen"], load = 2000.0 }
+
+# 长身体的食物：键就是物品 ID，每吃一份记一份，来源算「食物」（上限占比见 [caps.source_share] 的 food）。
+# 一样食物只对一处；一天记几份见 [meals]。占位量级：一份完全长成后肌肉或器官 +0.1%，部位血量 +0.05 点。
+# 哪样食物对哪处、各长多少，全部待用户调。
+[methods."minecraft:cooked_beef"]
+muscle_strength = { tissue_tag = "human:arm_muscle", load = 3125.0 }
+
+[methods."minecraft:cooked_rabbit"]
+muscle_burst = { tissue_tag = "human:leg_muscle", load = 3125.0 }
+
+[methods."minecraft:cooked_mutton"]
+muscle_endurance = { tissue_tag = "human:leg_muscle", load = 3125.0 }
+
+[methods."minecraft:cooked_porkchop"]
+part_hp = { parts = ["chest"], load = 25000.0 }
+
+[methods."minecraft:cooked_salmon"]
+organ_endurance = { organs = ["heart"], load = 1000.0 }
+
+# 饮食每日封顶（按游戏日，跨日重数；0 = 关掉这一路）：
+# daily_kinds：杂食一天最多记几样不同的食物；daily_servings：同一样长身体的食物一天最多记几份。待用户调。
+[meals]
+daily_kinds = 5
+daily_servings = 3
+
 # 按时长记份的节奏：seconds 每做满多少秒记一份；decay 同一游戏日第 n 份（从 0 数）乘 decay^n（缺省 1 = 不递减）；
 # daily_cap 当天记满多少份后不再记（缺省 0 = 不封顶）。闭气潜水和尝毒防挂机：当天越往后记得越少，记满就停。
 # 占位量级：一天潜水或尝毒最多约 +1%（3000 × (1 − 0.7^20) / 0.3 ≈ 1 万负荷）；吐纳每分钟约 +0.2%。待用户定。
@@ -199,6 +228,7 @@ decay = 0.7
 daily_cap = 20
 
 # 练法的身体规则（所有练法都走）：
+# 饮食（杂食、长身体的食物）不看疲劳，只看伤处。
 # fatigue_weight：按起式那一刻被练肌肉（器官按器官自己）的疲劳打折，系数 = 1 − fatigue_weight × 疲劳比例；0.8 = 全累时只剩两成。
 # injury_mode：伤处怎么算。"cutoff" = 收势时部位、组织或器官血量低于 injured_below 就这一项不记；
 #              "scaled" = 渐变，满血全记、血量降到 injured_below 及以下不记，中间按比例（0.75 时 87.5% 血记一半）。

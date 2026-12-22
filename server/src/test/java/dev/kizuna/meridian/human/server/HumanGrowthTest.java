@@ -56,27 +56,29 @@ public final class HumanGrowthTest {
     @Test
     public void grantIsCappedPerSourceAndInTotal() {
         // 默认「各来源各自一份 + 总上限」：丹最多占自己那一份，食物再给只剩总余量，药份额 0 一点不给。
+        // 食物份额放回 0.6，两份加起来才超得过总上限。
+        var rules = HumanGrowthRules.parse(defaultsText().replace("food = 0.2", "food = 0.6"));
         var kind = HumanGrowthRules.Kind.MUSCLE_STRENGTH;
-        double cap = RULES.target(kind).cap();
-        double pillCap = RULES.sourceCap(kind, GrowthSource.GROWTH_SOURCE_PILL);
-        assertEquals(HumanGrowthRules.CapMode.PER_SOURCE, RULES.capMode());
-        assertTrue(pillCap < cap && pillCap > cap - RULES.sourceCap(kind, GrowthSource.GROWTH_SOURCE_FOOD));
+        double cap = rules.target(kind).cap();
+        double pillCap = rules.sourceCap(kind, GrowthSource.GROWTH_SOURCE_PILL);
+        assertEquals(HumanGrowthRules.CapMode.PER_SOURCE, rules.capMode());
+        assertTrue(pillCap < cap && pillCap > cap - rules.sourceCap(kind, GrowthSource.GROWTH_SOURCE_FOOD));
         BodySnapshot body = adult(0);
-        var first = HumanGrowth.grant(body, strength(), GrowthSource.GROWTH_SOURCE_PILL, SOURCE_ID, cap, RULES);
+        var first = HumanGrowth.grant(body, strength(), GrowthSource.GROWTH_SOURCE_PILL, SOURCE_ID, cap, rules);
         assertEquals(pillCap, first.granted(), TOLERANCE);
         body = apply(body, first.command());
-        var second = HumanGrowth.grant(body, strength(), GrowthSource.GROWTH_SOURCE_FOOD, "test:food", cap, RULES);
+        var second = HumanGrowth.grant(body, strength(), GrowthSource.GROWTH_SOURCE_FOOD, "test:food", cap, rules);
         assertEquals(cap - pillCap, second.granted(), TOLERANCE);
         body = apply(body, second.command());
         var third = HumanGrowth.grant(body, strength(), GrowthSource.GROWTH_SOURCE_PILL, "test:other_pill", cap,
-                RULES);
+                rules);
         assertEquals(0, third.granted(), TOLERANCE);
         var ledger = HumanGrowth.read(body);
         assertEquals(2, ledger.getEntriesCount());
         assertEquals(cap, HumanGrowth.total(ledger, strength()), TOLERANCE);
         assertEquals(pillCap, HumanGrowth.fromSource(ledger, strength(), SOURCE_ID), TOLERANCE);
         assertEquals(0, HumanGrowth.grant(adult(0), strength(), GrowthSource.GROWTH_SOURCE_BREW, "test:brew", cap,
-                RULES).granted(), TOLERANCE);
+                rules).granted(), TOLERANCE);
     }
 
     @Test
@@ -158,14 +160,14 @@ public final class HumanGrowthTest {
         BodySnapshot body = adult(0);
         double base = maxHp(body, "chest");
         var target = GrowthTarget.newBuilder().setPartHp("chest").build();
-        body = apply(body, HumanGrowth.grant(body, target, GrowthSource.GROWTH_SOURCE_FOOD, "test:food", 5, RULES)
+        body = apply(body, HumanGrowth.grant(body, target, GrowthSource.GROWTH_SOURCE_PILL, SOURCE_ID, 5, RULES)
                 .command());
         var sync = HumanGrowth.partLimits(body).orElseThrow();
         assertEquals(1, sync.limits().getLimitsCount());
         assertEquals(base + 5, sync.limits().getLimits(0).getMaxHp(), TOLERANCE);
         body = setMaxHp(apply(body, sync.progress()), "chest", base + 5 + 3);
         assertTrue(HumanGrowth.partLimits(body).isEmpty());
-        body = apply(body, HumanGrowth.grant(body, target, GrowthSource.GROWTH_SOURCE_FOOD, "test:food", 1, RULES)
+        body = apply(body, HumanGrowth.grant(body, target, GrowthSource.GROWTH_SOURCE_PILL, SOURCE_ID, 1, RULES)
                 .command());
         assertEquals(base + 6 + 3, HumanGrowth.partLimits(body).orElseThrow().limits().getLimits(0).getMaxHp(),
                 TOLERANCE);

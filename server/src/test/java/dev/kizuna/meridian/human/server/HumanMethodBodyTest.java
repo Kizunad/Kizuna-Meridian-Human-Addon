@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.server;
 
+import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.MuscleStat;
 import dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.OrganStat;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
@@ -161,6 +162,62 @@ public final class HumanMethodBodyTest {
         assertTrue(HumanGrowth.addTimedShare(body, loads, "test:unknown", 1, RULES).isEmpty());
         assertTrue(HumanGrowth.addTimedShare(body, java.util.List.of(), "meridian_human:poison", 1, RULES).isEmpty());
         assertFalse(HumanGrowth.read(body).containsDailyShares("meridian_human:poison"));
+    }
+
+    @Test
+    public void variedDietCountsEachFoodOnceADayUpToFiveKinds() {
+        // 同一样当天只记一次；第六样不再记；第二天同一样又能记。不在食物表里的东西只算杂食。
+        BodySnapshot body = adult(0);
+        body = apply(body, HumanMeals.eat(body, "minecraft:bread", 3, RULES).orElseThrow());
+        assertEquals(2000, pending(body, "spleen"), TOLERANCE);
+        assertTrue(HumanMeals.eat(body, "minecraft:bread", 3, RULES).isEmpty());
+        for (String food : new String[] {"apple", "carrot", "melon_slice", "cookie"}) {
+            body = apply(body, HumanMeals.eat(body, "minecraft:" + food, 3, RULES).orElseThrow());
+        }
+        assertEquals(5 * 2000, pending(body, "spleen"), TOLERANCE);
+        assertTrue(HumanMeals.eat(body, "minecraft:beetroot", 3, RULES).isEmpty());
+        body = apply(body, HumanMeals.eat(body, "minecraft:bread", 4, RULES).orElseThrow());
+        assertEquals(6 * 2000, pending(body, "spleen"), TOLERANCE);
+    }
+
+    @Test
+    public void nourishingFoodLoadsItsPartUnderTheFoodSourceThreeTimesADay() {
+        // 熟猪排：胸口血量当天最多记三份，来源是食物；第四份连杂食也记过了，整条不提交。胸口伤着时不长，也不占份数。
+        String pork = "minecraft:cooked_porkchop";
+        BodySnapshot body = adult(0);
+        for (int serving = 0; serving < 3; serving++) {
+            body = apply(body, HumanMeals.eat(body, pork, 3, RULES).orElseThrow());
+        }
+        assertTrue(HumanMeals.eat(body, pork, 3, RULES).isEmpty());
+        var chest = HumanGrowth.read(body).getEntriesList().stream().filter(entry -> entry.getTarget().hasPartHp())
+                .toList();
+        assertEquals(1, chest.size());
+        assertEquals("chest", chest.getFirst().getTarget().getPartHp());
+        assertEquals(GrowthSource.GROWTH_SOURCE_FOOD, chest.getFirst().getSource());
+        assertEquals(3 * 25000, chest.getFirst().getPendingLoad(), TOLERANCE);
+        BodySnapshot hurt = setPartHp(adult(0), "chest", 0.5);
+        hurt = apply(hurt, HumanMeals.eat(hurt, pork, 3, RULES).orElseThrow());
+        assertFalse(HumanGrowth.read(hurt).containsDailyShares(pork));
+    }
+
+    @Test
+    public void everyShippedFoodReachesThisBodyAndDigestionReadsTheSpleen() {
+        // 随包的五样食物在正式人体上都选得到对象；脾长成的比例原样读出来；[meals] 写错就拒绝。
+        BodySnapshot body = adult(0);
+        for (String food : new String[] {"beef", "rabbit", "mutton", "porkchop", "salmon"}) {
+            assertFalse(food, HumanTraining.methodLoads(body, "minecraft:cooked_" + food, RULES).isEmpty());
+        }
+        assertEquals(0, HumanMeals.digestion(body), 0);
+        var spleen = HumanTraining.methodLoads(body, HumanMeals.VARIED_DIET, RULES).getFirst().target();
+        body = apply(body, HumanGrowth.grant(body, spleen, GrowthSource.GROWTH_SOURCE_TRAINING,
+                HumanMeals.VARIED_DIET, 0.25, RULES).command());
+        assertEquals(0.25, HumanMeals.digestion(body), TOLERANCE);
+        String text = dev.kizuna.meridian.config.TomlFile.resource(HumanGrowthRules.class,
+                "/" + HumanGrowthRules.FILE_NAME);
+        for (String bad : new String[] {"daily_kinds = -1", "daily_kinds = 1.5", "daily_kind = 5"}) {
+            assertThrows(bad, IllegalArgumentException.class,
+                    () -> HumanGrowthRules.parse(text.replace("daily_kinds = 5", bad)));
+        }
     }
 
     private static double pending(BodySnapshot body, String organ) {
