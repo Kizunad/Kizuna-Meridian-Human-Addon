@@ -37,6 +37,7 @@
       "dev.kizuna.meridian.human.fabric.HumanRegionTakeGameTest",
       "dev.kizuna.meridian.human.fabric.HumanTechniqueGameTest",
       "dev.kizuna.meridian.human.fabric.HumanTechnique6aGameTest",
+      "dev.kizuna.meridian.human.fabric.HumanSideClipGameTest",
       "dev.kizuna.meridian.human.fabric.HumanExertionGameTest",
       "dev.kizuna.meridian.human.fabric.HumanMovementRecoveryGameTest",
       "dev.kizuna.meridian.human.fabric.HumanSleepGameTest",

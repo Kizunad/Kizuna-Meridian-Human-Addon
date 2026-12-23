@@ -153,9 +153,10 @@ public class HumanTechniqueAnimationsTest {
 
     @Test
     public void zhenqiChainClipsFollowTheFrozenWeaponHand() {
-        // 真炁三套整条连招（苇间五剑、重脊四刀、渡舷五枪）各一条剪辑，副手出招播 _off。
+        // 真炁四套整条连招（苇间五剑、重脊四刀、渡舷五枪、守院四棍）各一条剪辑，副手出招播 _off。
         var direction = new HumanTechniqueAnimations.Direction(0, 0, 1);
-        for (String clip : List.of("weijian_zhenqi_chain", "saber_zhenqi_chain", "ferry_zhenqi_chain")) {
+        for (String clip : List.of("weijian_zhenqi_chain", "saber_zhenqi_chain", "ferry_zhenqi_chain",
+                "gate_zhenqi_chain")) {
             assertEquals(clip, HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.MAIN));
             assertEquals(clip + "_off",
                     HumanTechniqueAnimations.resolve("meridian_story:" + clip, direction, CastHand.OFF));
@@ -197,6 +198,32 @@ public class HumanTechniqueAnimationsTest {
             assertEquals("xunxi_side_step_right" + suffix, HumanTechniqueAnimations.resolve(
                     "meridian_story:xunxi_side_step", new HumanTechniqueAnimations.Direction(QUARTER_TURN, 0, -1), hand));
         }
+    }
+
+    @Test
+    public void leftHandersTakeTheOppositeSideClipBecausePaMirrorsIt() {
+        // 往左挪取右侧那段、往右挪取左侧那段，前后不变；主副手后缀照旧。
+        var left = new HumanTechniqueAnimations.Direction(0, 1, 0);
+        var right = new HumanTechniqueAnimations.Direction(0, -1, 0);
+        assertEquals("technique_dash_right", leftHanded("basic:technique_dash", left, CastHand.MAIN));
+        assertEquals("technique_dash_left", leftHanded("basic:technique_dash", right, CastHand.MAIN));
+        assertEquals("technique_dash_forward", leftHanded("basic:technique_dash",
+                new HumanTechniqueAnimations.Direction(0, 0, 1), CastHand.MAIN));
+        assertEquals("technique_dash_back", leftHanded("basic:technique_dash",
+                new HumanTechniqueAnimations.Direction(0, 0, -1), CastHand.MAIN));
+        for (var hand : CastHand.values()) {
+            String suffix = hand == CastHand.OFF ? "_off" : "";
+            String step = "meridian_story:xunxi_side_step";
+            assertEquals("xunxi_side_step_right" + suffix, leftHanded(step, left, hand));
+            assertEquals("xunxi_side_step_left" + suffix, leftHanded(step, right, hand));
+            assertEquals("xunxi_side_step_right" + suffix, leftHanded(step,
+                    new HumanTechniqueAnimations.Direction(0, 0, 0), hand));
+        }
+    }
+
+    private static String leftHanded(String presentation, HumanTechniqueAnimations.Direction direction,
+                                     CastHand hand) {
+        return HumanTechniqueAnimations.resolve(presentation, direction, hand, true /* leftHanded */);
     }
 
     @Test

@@ -56,5 +56,9 @@
   "message.meridian_human_host.stone_lock_lift.no_lock": "Hold a stone lock in your main hand",
   "message.meridian_human_host.water_bucket_hold.no_bucket": "Hold a water bucket in your main hand",
   "message.meridian_human_host.step_up.no_step": "You need a step (a bottom slab) in front of you",
-  "message.meridian_human_host.sand_palm.no_basin": "Stand facing an iron sand basin"
+  "message.meridian_human_host.sand_palm.no_basin": "Stand facing an iron sand basin",
+  "guide.meridian_human_host.training.title": "Training Gear Guide",
+  "guide.meridian_human_host.training.note": "Two pieces of training gear. Both can be carried in the hand or set down on the ground.",
+  "item.meridian_human_host.stone_lock.description": "A lock shaped from stone. Hold it in the main hand and lift it overhead again and again to train the stone-lock lift.",
+  "item.meridian_human_host.sand_basin.description": "A clay basin filled with iron sand. Set it on the ground, stand facing it and thrust your palms in turn to train the iron sand palm."
 }

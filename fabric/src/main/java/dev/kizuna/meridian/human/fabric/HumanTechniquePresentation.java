@@ -13,6 +13,7 @@ import dev.kizuna.playeranimation.server.ServerPlayerAnimations;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.HumanoidArm;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,8 @@ public final class HumanTechniquePresentation {
         var input = effect.getDirection();
         var direction = new HumanTechniqueAnimations.Direction(player.getYRot(), input.getX(), input.getZ());
         CastHand hand = effect.getSelectedHand() == Hand.OFF_HAND ? CastHand.OFF : CastHand.MAIN;
-        String animationId = HumanTechniqueAnimations.resolve(presentation.getId(), direction, hand);
+        boolean leftHanded = player.getMainArm() == HumanoidArm.LEFT;
+        String animationId = HumanTechniqueAnimations.resolve(presentation.getId(), direction, hand, leftHanded);
         String selected;
         if (animationId.equals(GuardStyle.ARMS.clip(GuardMotion.HOLD))) {
             selected = HumanGuard.style(player).clip(GuardMotion.HOLD);

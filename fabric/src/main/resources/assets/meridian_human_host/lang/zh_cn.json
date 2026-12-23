@@ -56,5 +56,9 @@
   "message.meridian_human_host.stone_lock_lift.no_lock": "要把石锁拿在主手",
   "message.meridian_human_host.water_bucket_hold.no_bucket": "要把一桶水拿在主手",
   "message.meridian_human_host.step_up.no_step": "面前要有一级台阶",
-  "message.meridian_human_host.sand_palm.no_basin": "要站在砂盆跟前、面朝砂盆"
+  "message.meridian_human_host.sand_palm.no_basin": "要站在砂盆跟前、面朝砂盆",
+  "guide.meridian_human_host.training.title": "练身器械图鉴",
+  "guide.meridian_human_host.training.note": "练功用的两件器械，都能拿在手里，也能放到地上。",
+  "item.meridian_human_host.stone_lock.description": "石头凿成的石锁，练举石锁时拿在主手上，连续提举过顶。",
+  "item.meridian_human_host.sand_basin.description": "盛着铁砂的陶盆，放在地上，站到跟前面朝它，两掌轮流往里插，练铁砂掌。"
 }

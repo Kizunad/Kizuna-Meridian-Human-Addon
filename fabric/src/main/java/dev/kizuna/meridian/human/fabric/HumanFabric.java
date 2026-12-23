@@ -129,6 +129,8 @@ public final class HumanFabric implements ModInitializer {
         // 等各附属登记完模板，再于世界加载前固定玩家与类人共用的规则。
         Path damageConfig = FabricLoader.getInstance().getConfigDir().resolve(HumanDamageRules.FILE_NAME);
         ServerLifecycleEvents.SERVER_STARTING.register(server -> HumanDamage.configure(damageConfig));
+        // 伤害规则定好以后再预热，赶在头一个玩家进服之前。
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> HumanWarmup.start());
         HumanAgingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanAgingRules.FILE_NAME));
         HumanSleepRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanSleepRules.FILE_NAME));

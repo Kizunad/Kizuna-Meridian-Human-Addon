@@ -50,9 +50,17 @@ public final class HumanTechniqueAnimations {
             "meridian_story:weijian_zhenqi_",
             "meridian_story:saber_zhenqi_",
             "meridian_story:ferry_zhenqi_",
+            "meridian_story:gate_zhenqi_",
             "meridian_piglin_sword:piglin_sword_");
 
+    /** 惯用右手的映射；惯用手可能是左手的实体用带 leftHanded 的那个，不然侧移的剪辑和位移会反。 */
     public static String resolve(String presentationId, Direction direction, CastHand selectedHand) {
+        return resolve(presentationId, direction, selectedHand, false /* leftHanded */);
+    }
+
+    /** leftHanded：实体惯用左手（原版主手设在左边）。 */
+    public static String resolve(String presentationId, Direction direction, CastHand selectedHand,
+                                 boolean leftHanded) {
         // 出招手来自起手快照；左右惯用手的镜像由 PA 在客户端处理。
         String path = presentationId.substring(presentationId.indexOf(':') + 1);
         if (path.equals("guard_arms")) {
@@ -63,7 +71,7 @@ public final class HumanTechniqueAnimations {
         String hand = handed && selectedHand == CastHand.OFF ? "_off" : "";
         if (path.equals(SIDE_STEP)) {
             // 错步避锋按功法库 SIDE 冲量的取向挑左右：输入的横向分量朝右才往右挪，其余（含没有输入）往左。
-            return path + (across(direction) < 0 ? "_right" : "_left") + hand;
+            return path + side(direction, leftHanded) + hand;
         }
         if (!hand.isEmpty() || !path.equals("technique_dash")) {
             return path + hand;
@@ -76,10 +84,13 @@ public final class HumanTechniqueAnimations {
             }
             return "technique_dash_forward";
         }
-        if (across < 0) {
-            return "technique_dash_right";
-        }
-        return "technique_dash_left";
+        return path + side(direction, leftHanded);
+    }
+
+    private static String side(Direction direction, boolean leftHanded) {
+        // 惯用左手时 PA 把整段剪辑左右镜像，位移不跟着翻，所以要取另一侧那段，镜像后才朝人真正挪的那边。
+        boolean right = across(direction) < 0;
+        return right == leftHanded ? "_left" : "_right";
     }
 
     private static double along(Direction direction) {

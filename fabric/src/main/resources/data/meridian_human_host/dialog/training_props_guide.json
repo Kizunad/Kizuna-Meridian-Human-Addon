@@ -1,0 +1,52 @@
+{
+  "type": "minecraft:notice",
+  "title": {
+    "translate": "guide.meridian_human_host.training.title"
+  },
+  "body": [
+    {
+      "type": "minecraft:plain_message",
+      "contents": {
+        "translate": "guide.meridian_human_host.training.note"
+      }
+    },
+    {
+      "type": "minecraft:item",
+      "item": {
+        "id": "meridian_human_host:stone_lock"
+      },
+      "description": {
+        "contents": {
+          "translate": "block.meridian_human_host.stone_lock",
+          "extra": [
+            {
+              "text": "  "
+            },
+            {
+              "translate": "item.meridian_human_host.stone_lock.description"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "minecraft:item",
+      "item": {
+        "id": "meridian_human_host:sand_basin"
+      },
+      "description": {
+        "contents": {
+          "translate": "block.meridian_human_host.sand_basin",
+          "extra": [
+            {
+              "text": "  "
+            },
+            {
+              "translate": "item.meridian_human_host.sand_basin.description"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
