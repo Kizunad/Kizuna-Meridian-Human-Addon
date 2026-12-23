@@ -6,9 +6,6 @@ import java.util.List;
 
 /** 第一版人体构型；表中数值是游戏初值，全部由附属内容声明。 */
 final class HumanAnatomy {
-    private static final double MUSCLE_TRAINING_MAXIMUM_GROWTH = 0.5;
-    private static final double MUSCLE_TRAINING_HALF_LIFE_SECONDS = 600;
-    private static final double MUSCLE_TRAINING_WORK_JOULES_PER_GROWTH = 3_125_000;
     private static final double ORGAN_RECOVERY_HALF_LIFE_SECONDS = 30;
     private static final double ZANG_PATH_DISTANCE_METERS = 0.1;
     private static final List<String> SIDES = List.of("left", "right");
@@ -268,7 +265,7 @@ final class HumanAnatomy {
         body.addTissues(definition);
     }
 
-    private static boolean trainableMuscle(String id) {
+    static boolean trainableMuscle(String id) {
         // 手臂与腿部的主动力肌肉都保留训练能力，分别供行矢和千里腿使用。
         return id.endsWith("_biceps_brachii") || id.endsWith("_triceps_brachii")
                 || id.endsWith("_brachioradialis") || id.endsWith("_gluteus_maximus")
@@ -276,12 +273,8 @@ final class HumanAnatomy {
     }
 
     private static TissueTraining muscleTraining() {
-        // Human 的训练参数由人体内容声明，框架只负责按通用参数结算。
-        return TissueTraining.newBuilder()
-                .setMaximumGrowth(MUSCLE_TRAINING_MAXIMUM_GROWTH)
-                .setConsolidationHalfLifeSeconds(MUSCLE_TRAINING_HALF_LIFE_SECONDS)
-                .setWorkJoulesPerGrowth(MUSCLE_TRAINING_WORK_JOULES_PER_GROWTH)
-                .build();
+        // Human 的训练数值来自随包训练配置；已有身体读档时再换成服务端当前配置。
+        return HumanTrainingRules.defaults().training();
     }
 
     private static void addOrgan(BodyStructure.Builder body, String id, String name, String part, double hp) {

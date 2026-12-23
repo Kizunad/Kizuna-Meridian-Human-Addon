@@ -41,6 +41,7 @@ public final class HumanErrors {
             + "true_qi_min_batch 要是大于 0、不超过 10 的小数";
     public static final String CULTIVATION_RULES_LOAD_FAILED = "中焦周天配置读取失败";
     public static final String INVALID_AGING_RULES = "自然年龄倍率配置无效";
+    public static final String INVALID_TRAINING_RULES = "人体肌肉训练配置缺失或无效";
     public static final String AGING_LOAD_FAILED = "自然年龄倍率配置读取失败";
     public static final String DEBUG_PERMISSION = "真元调试需要管理员权限等级 2";
     public static final String DIFFUSION_ENTRY_MISSING = "当前身体不存在指定经脉或有效摄入出口";

@@ -25,6 +25,8 @@ import dev.kizuna.meridian.human.server.HumanOpening;
 import dev.kizuna.meridian.human.server.HumanOrganRefining;
 import dev.kizuna.meridian.human.server.HumanRefineRecipes;
 import dev.kizuna.meridian.human.server.HumanRevival;
+import dev.kizuna.meridian.human.server.HumanTrainingMigration;
+import dev.kizuna.meridian.human.server.HumanTrainingRules;
 import dev.kizuna.meridian.human.protocol.HumanProgressionProtocol;
 import dev.kizuna.meridian.progression.pb.ProgressionMessages.PlayerProgress;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
@@ -48,6 +50,7 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.ExertTissues;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FillModuleTags;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
+import dev.kizuna.meridian.protocol.pb.MeridianMessages.SetTissueTraining;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestFailure;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.ResponseEnvelope;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.SetAddonProgress;
@@ -79,6 +82,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
@@ -180,6 +184,7 @@ final class HumanPlayerBody {
             HumanInheritance.receive(this);
         }
         migrateModuleTags();
+        migrateTraining();
         if (!saved.addonProgress().containsKey(HumanProgressionProtocol.PROGRESS_KEY)) {
             // 新身体与尚无进度字段的存档都从未读开始，并写入同一身体事务。
             PlayerProgress initialProgress = PlayerProgress.newBuilder()
@@ -220,6 +225,30 @@ final class HumanPlayerBody {
                 .build();
         var response = MeridianProtocol.decodeResponse(
                 commands.handleModuleTags(id.value(), MeridianProtocol.encodeRequest(request)));
+        if (response.hasFailure()) {
+            throw HumanErrors.hostRejected(response.getFailure().getCode());
+        }
+    }
+
+    private void migrateTraining() {
+        // 训练肌肉的参数跟上服务端当前配置：老存档补上缺失的定义，改过配置的整块替换。
+        BodySnapshot current = snapshot();
+        SetTissueTraining training = HumanTrainingMigration.outdated(current,
+                HumanTrainingRules.configured().training());
+        if (training.getTissuesCount() == 0) {
+            return;
+        }
+        var command = BodyCommand.newBuilder()
+                .setBodyId(id.value())
+                .setExpectedRevision(current.revision())
+                .setSetTissueTraining(training)
+                .build();
+        var request = RequestEnvelope.newBuilder()
+                .setProtocolVersion(MeridianProtocol.VERSION)
+                .setRequestId("human_tissue_training_" + UUID.randomUUID())
+                .setBodyCommand(command)
+                .build();
+        var response = commands.handleTissueTraining(id.value(), request);
         if (response.hasFailure()) {
             throw HumanErrors.hostRejected(response.getFailure().getCode());
         }
@@ -567,8 +596,13 @@ final class HumanPlayerBody {
             }
         }
         if (loads.getLoadsCount() > 0) {
-            ExertTissues exertion = loads.build();
-            execute(BodyCommand.newBuilder().setExertTissues(exertion));
+            // 走路和跑步是真实做功，声明了训练参数的腿部肌肉同时记训练负荷。
+            ExertTissues exertion = loads.setTraining(true).build();
+            ResponseEnvelope response = executeCommand(BodyCommand.newBuilder().setExertTissues(exertion),
+                    commands::handleExertion);
+            if (response.hasFailure()) {
+                throw HumanErrors.hostRejected(response.getFailure().getCode());
+            }
         }
     }
 
@@ -1145,7 +1179,7 @@ final class HumanPlayerBody {
         settle(millis);
         byte[] payload = MeridianProtocol.encodeRequest(request);
         ResponseEnvelope response = MeridianProtocol.decodeResponse(captureRelease(
-                () -> commands.handle(id.value(), payload)));
+                () -> commands.handleExertion(id.value(), payload)));
         scheduleNextBoundary();
         publishGathering();
         return response;
@@ -1429,6 +1463,11 @@ final class HumanPlayerBody {
     }
 
     private ResponseEnvelope executeCommand(BodyCommand.Builder command) {
+        // 普通命令入口。
+        return executeCommand(command, commands::handle);
+    }
+
+    private ResponseEnvelope executeCommand(BodyCommand.Builder command, BiFunction<String, byte[], byte[]> entry) {
         // 先固定身体版本，再提交一次；业务拒绝由对应动作决定如何处理。
         BodyCommand operation = command
                 .setBodyId(id.value())
@@ -1440,7 +1479,7 @@ final class HumanPlayerBody {
                 .setBodyCommand(operation)
                 .build();
         return MeridianProtocol.decodeResponse(captureRelease(
-                () -> commands.handle(id.value(), request.toByteArray())));
+                () -> entry.apply(id.value(), request.toByteArray())));
     }
 
     private void scheduleNextBoundary() {

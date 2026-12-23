@@ -19,6 +19,7 @@ import dev.kizuna.meridian.human.server.HumanDazeRules;
 import dev.kizuna.meridian.human.server.HumanSleepRules;
 import dev.kizuna.meridian.human.server.HumanDrillRules;
 import dev.kizuna.meridian.human.server.HumanWhetstoneRules;
+import dev.kizuna.meridian.human.server.HumanTrainingRules;
 import dev.kizuna.meridian.human.server.HumanErrors;
 import dev.kizuna.meridian.human.server.HumanRevival;
 import dev.kizuna.meridian.human.protocol.HumanProgressionProtocol;
@@ -137,6 +138,8 @@ public final class HumanFabric implements ModInitializer {
                 .resolve(HumanWhetstoneRules.FILE_NAME));
         HumanWhetstone.initialize();
         HumanDrillRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanDrillRules.FILE_NAME));
+        HumanTrainingRules.configure(FabricLoader.getInstance().getConfigDir()
+                .resolve(HumanTrainingRules.FILE_NAME));
         // 吐纳配方随人体内容包一次建成，份额要在任何身体宿主载入内容之前读好。
         HumanBreathingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanBreathingRules.FILE_NAME));
