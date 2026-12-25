@@ -87,6 +87,9 @@ public final class HumanDamage implements BodyDamageHandler {
             distributeLocalDamage(body, hit.getPartId(), damage, protectedDamageMultiplier, hardened, losses);
         }
 
+        // 减不动血量的零头不提交：框架会按精度丢失拒绝整笔伤害。
+        losses.removeIf(loss -> !HumanDamageSpillover.moves(currentHp(body, loss.getTarget()), loss.getHp()));
+
         boolean lethal = lethal(body, losses);
         var result = DamageResolution.newBuilder()
                 .setLethal(lethal)
@@ -95,6 +98,21 @@ public final class HumanDamage implements BodyDamageHandler {
             result.setSpillover(spillover);
         }
         return result.build();
+    }
+
+    private static double currentHp(BodySnapshot body, HealthTarget target) {
+        // 身上没有的目标当作 0：损失原样留着，交给框架按找不到模块拒绝。
+        return switch (target.getModuleCase()) {
+            case PART_ID -> body.getPartStatesList().stream().filter(part -> part.getId().equals(target.getPartId()))
+                    .mapToDouble(part -> part.getHp()).findFirst().orElse(0);
+            case TISSUE_ID -> body.getTissueStatesList().stream()
+                    .filter(tissue -> tissue.getId().equals(target.getTissueId()))
+                    .mapToDouble(tissue -> tissue.getHp()).findFirst().orElse(0);
+            case ORGAN_ID -> body.getOrganStatesList().stream()
+                    .filter(organ -> organ.getId().equals(target.getOrganId()))
+                    .mapToDouble(organ -> organ.getHp()).findFirst().orElse(0);
+            case MODULE_NOT_SET -> 0;
+        };
     }
 
     /** 这一下部位硬度的减伤乘数，和它护哪几层（部位本身总是护）。 */

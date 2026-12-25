@@ -121,8 +121,13 @@ public final class HumanSleepRules {
             double affordable = food * EXHAUSTION_PER_FOOD / healExhaustionPerHp;
             scale = Math.min(1, affordable / wanted);
         }
-        final double factor = scale;
-        List<Double> scaled = doses.stream().map(dose -> dose * factor).toList();
+        // 缩小以后加不动血量的零头置 0：框架会按精度丢失拒绝整笔治疗。
+        List<Double> scaled = new ArrayList<>();
+        for (int index = 0; index < parts.size(); index++) {
+            double hp = parts.get(index).hp();
+            double dose = doses.get(index) * scale;
+            scaled.add(hp + dose > hp ? dose : 0.0);
+        }
         return new HealPlan(scaled, wanted * scale * healExhaustionPerHp);
     }
 

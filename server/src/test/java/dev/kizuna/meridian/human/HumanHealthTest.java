@@ -107,6 +107,37 @@ public class HumanHealthTest {
     }
 
     @Test
+    public void roundingResidueBeyondThePartDoesNotRejectTheHit() {
+        // 剂量只比部位余血多一个浮点零头（0.1 + 0.2 对 0.3）：零头摊到别处减不动血量，整笔伤害仍要照常提交。
+        HealthTarget arm = HealthTarget.newBuilder().setPartId("left_upper_arm").build();
+        var worn = BodyProtobuf.toMessage(body()).toBuilder();
+        for (int index = 0; index < worn.getPartStatesCount(); index++) {
+            if (worn.getPartStates(index).getId().equals(arm.getPartId())) {
+                worn.setPartStates(index, worn.getPartStates(index).toBuilder().setHp(0.3));
+            }
+        }
+        var store = new InMemoryBodyStore(List.of(BodyProtobuf.fromMessage(worn.build())), List.of());
+        var handler = handler(store);
+        commit(handler, store, "residue", damage(arm, 0.1 + 0.2));
+        for (var part : current(store).partStates()) {
+            double before = worn.getPartStatesList().stream().filter(state -> state.getId().equals(part.id().value()))
+                    .findFirst().orElseThrow().getHp();
+            assertEquals(part.id().value(), part.id().value().equals(arm.getPartId()) ? 0 : before, part.hp(), 0);
+        }
+
+        // 整次伤害本身就只剩零头（例如被吸收到只差一点）：同样提交，一处血也不动。
+        BodySnapshot before = current(store);
+        for (HealthTarget target : List.of(HealthTarget.newBuilder().setPartId("chest").build(),
+                HealthTarget.newBuilder().setTissueId("chest_skin").build(),
+                HealthTarget.newBuilder().setOrganId("heart").build())) {
+            commit(handler, store, "speck-" + target.getModuleCase(), damage(target, 1e-17));
+        }
+        assertEquals(before.partStates(), current(store).partStates());
+        assertEquals(before.tissueStates(), current(store).tissueStates());
+        assertEquals(before.organStates(), current(store).organStates());
+    }
+
+    @Test
     public void neckOrChestAtZeroKillsWhileOtherPartsAtZeroDoNot() {
         // 颈（上限 10）、胸（上限 40）和头一样是要害：归零就死，这时全身其余部位都是满的，离 20% 的线还远。
         // 差一点没归零不死；腹部、骨盆这些不是要害的部位归零也不死。

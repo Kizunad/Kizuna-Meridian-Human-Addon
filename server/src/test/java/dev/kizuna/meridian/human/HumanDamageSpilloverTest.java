@@ -86,6 +86,24 @@ public final class HumanDamageSpilloverTest {
     }
 
     @Test
+    public void sharesTooSmallToMoveHpAreReportedAsUnabsorbed() {
+        // 溢出只有一个浮点零头：减不动血量的份额不进损失清单，记到没承受的那份里，回执照样守恒。
+        double worn = 0.3;
+        DamageResolution residue = resolve(withHp(body(), Map.of(ARM, worn)), ARM, Math.nextUp(worn));
+        assertEquals(1, residue.getLossesCount());
+        assertEquals(worn, partLoss(residue, ARM), 0);
+        assertEquals(0, residue.getSpillover().getLossesCount());
+        assertEquals(Math.ulp(worn) * ARM_MULTIPLIER, residue.getSpillover().getUnabsorbedHp(), 1e-30);
+
+        // 同一份零头里，血快见底的部位减得动就照扣，其余的才丢。
+        double low = 1e-15;
+        DamageResolution mixed = resolve(withHp(body(), Map.of(ARM, worn, "chest", low)), ARM, Math.nextUp(worn));
+        assertTrue(partLoss(mixed, "chest") > 0);
+        assertEquals(1, mixed.getSpillover().getLossesCount());
+        assertTrue(mixed.getSpillover().getUnabsorbedHp() > 0);
+    }
+
+    @Test
     public void destroyedPartSpreadsTheWholeDose() {
         // 已毁肢体不再承受自身部位剂量，但整次伤害仍进入其他活部位。
         DamageResolution result = resolve(withHp(body(), Map.of(ARM, 0.0)), ARM, DAMAGE);

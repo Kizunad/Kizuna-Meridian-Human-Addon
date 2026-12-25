@@ -47,6 +47,16 @@ public final class HumanSleepRulesTest {
     }
 
     @Test
+    public void healDropsDosesTooSmallToMoveHp() {
+        // 离上限只差一个浮点零头，饱食度又付不起全额：按比例缩下来的剂量加不动血量，不回也不收饱食度。
+        double almostFull = Math.nextDown(18.0);
+        var plan = RULES.heal(List.of(new HumanSleepRules.Part("almost", almostFull, 18),
+                new HumanSleepRules.Part("hurt", 0.5, 18)), 8, 0);
+        assertEquals(0, plan.doses().get(0), 0);
+        assertEquals(4.0 / 3, plan.doses().get(1), EPSILON);
+    }
+
+    @Test
     public void invalidConfigRejected() {
         String valid = "fatigue_remaining_ratio = 0.0\npart_heal_ratio = 0.5\nheal_exhaustion_per_hp = 3.0\n"
                 + "heal_minimum_food = 7\nbed_recovery_speed = 4.0\nbed_natural_healing_speed = 4\n";

@@ -62,8 +62,7 @@ final class HumanDamageSpillover {
                 }
             }
             if (saturated.isEmpty()) {
-                distributeRemaining(receivers, remaining, maximum, weight, losses);
-                return 0;
+                return distributeRemaining(receivers, remaining, maximum, weight, losses);
             }
             for (Receiver receiver : saturated) {
                 losses.put(receiver.id(), receiver.hp());
@@ -74,15 +73,24 @@ final class HumanDamageSpillover {
         return remaining;
     }
 
-    private static void distributeRemaining(List<Receiver> receivers, double remaining,
-                                             double maximum, double weight, Map<String, Double> losses) {
-        // 正常一轮按上限比例分完；下溢至零的剂量不进入只接受正数的协议。
+    private static double distributeRemaining(List<Receiver> receivers, double remaining,
+                                              double maximum, double weight, Map<String, Double> losses) {
+        // 正常一轮按上限比例分完；减不动接收方血量的零头不发，合计返回，记进没承受的那份。
+        double dropped = 0;
         for (Receiver receiver : receivers) {
             double share = remaining * (receiver.maximum() / maximum / weight);
-            if (share > 0) {
+            if (share > 0 && moves(receiver.hp(), share)) {
                 losses.put(receiver.id(), share);
+            } else {
+                dropped += share;
             }
         }
+        return dropped;
+    }
+
+    /** 这份剂量扣下去血量会不会变；已经归零的账户照旧接受，由框架裁剪。 */
+    static boolean moves(double hp, double amount) {
+        return hp == 0 || hp - Math.min(hp, amount) != hp;
     }
 
     static HpLoss loss(String partId, double hp) {

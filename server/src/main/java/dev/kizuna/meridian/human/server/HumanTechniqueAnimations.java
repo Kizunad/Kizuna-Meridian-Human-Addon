@@ -51,6 +51,7 @@ public final class HumanTechniqueAnimations {
             "meridian_story:saber_zhenqi_",
             "meridian_story:ferry_zhenqi_",
             "meridian_story:gate_zhenqi_",
+            "meridian_story:hammer_zhenqi_",
             "meridian_piglin_sword:piglin_sword_");
 
     /** 惯用右手的映射；惯用手可能是左手的实体用带 leftHanded 的那个，不然侧移的剪辑和位移会反。 */
