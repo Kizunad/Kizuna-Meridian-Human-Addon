@@ -12,6 +12,8 @@ apply from: new File(rootDir.parentFile, 'Kizuna-Meridian-Mod-Framework/scripts/
 rootProject.name = 'kizuna-meridian-human-addon'
 include 'shared', 'client', 'server', 'fabric'
 
+// 通用音效库：声音事件按坐标引用。
+kizunaWorkspace.includeSource('sounds', ['': 'dev.kizuna.meridian.sounds:kizuna-meridian-sounds'])
 // 框架尚未发布 Maven 产物；开发时从独立仓库源码组合，不复制它的源码或协议。local.meridian 是本地替换键。
 kizunaWorkspace.includeSource('framework', [client: 'local.meridian:client', server: 'local.meridian:server'])
 // 功法库、玩家动画、Damage 与库存 UI 服务端都按真实坐标声明依赖，

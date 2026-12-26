@@ -133,6 +133,7 @@ public final class HumanFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> HumanWarmup.start());
         HumanAgingRules.configure(FabricLoader.getInstance().getConfigDir()
                 .resolve(HumanAgingRules.FILE_NAME));
+        HumanRevival.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanRevival.FILE_NAME));
         HumanSleepRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanSleepRules.FILE_NAME));
         HumanGrowthRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanGrowthRules.FILE_NAME));
         HumanDazeRules.configure(FabricLoader.getInstance().getConfigDir().resolve(HumanDazeRules.FILE_NAME));
@@ -884,9 +885,10 @@ public final class HumanFabric implements ModInitializer {
                 return;
             }
             HumanTechniqueHost.recoverIfDead(player);
-            body.revive(millis(player.level().getServer()));
+            double spent = body.revive(millis(player.level().getServer()));
             state.setDirty();
-            player.sendOverlayMessage(Component.literal(HumanRevival.message()));
+            player.sendOverlayMessage(HumanRevival.paidInFull(spent)
+                    ? Component.literal(HumanRevival.message()) : Component.translatable(HumanHints.REVIVAL_LITTLE_LEFT));
             // 聊天栏一句虚弱的身体感觉：现在挨一下就会死，先躲、先养（用户 12-04 定，死线不改）。
             HumanRevivalLines.say(player);
             HumanHints.revived(player);

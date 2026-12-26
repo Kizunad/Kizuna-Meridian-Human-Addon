@@ -15,6 +15,7 @@ dependencies {
     minecraft libs.minecraft
     implementation libs.fabric.loader
     implementation libs.fabric.api
+    compileOnly('dev.kizuna.meridian.sounds:kizuna-meridian-sounds') { transitive = false }
     // /meridian 指令统一注册点（Framework 的 Fabric 模组 meridian_framework），Framework 组合时自动替换为源码工程。
     implementation 'dev.kizuna.meridian:fabric'
     // 玩家动画、Damage、库存 UI 服务端、功法库与成长附属在 settings 中以源码组合，依赖处写替换坐标。

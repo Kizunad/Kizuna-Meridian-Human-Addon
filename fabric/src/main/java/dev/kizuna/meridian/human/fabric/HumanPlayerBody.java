@@ -128,6 +128,8 @@ final class HumanPlayerBody {
     private long resumedMillis = Long.MIN_VALUE;
     private long nextBoundaryMillis;
     private double agingRate = AGING_RATE;
+    /** 留住最后一年：寿元只剩一年时不再变老，复活也不再扣。随服务端配置，测试可单独给一具身体开。 */
+    private boolean keepLastYear = HumanRevival.configured().keepLastYear();
     private String dimensionId;
     private TimeAdvanceMode timeMode = TimeAdvanceMode.ACTIVE;
     private String sourceId;
@@ -201,9 +203,40 @@ final class HumanPlayerBody {
                 .build();
         return TimeAdvancePlan.newBuilder()
                 .setTarget(target)
-                .setBiologicalSecondsPerSimulationSecond(agingRate)
+                .setBiologicalSecondsPerSimulationSecond(agingRate(body))
                 .setMode(timeMode)
                 .build();
+    }
+
+    void keepLastYear(boolean keep) {
+        // 改了以后寿元终点和下一边界都要重算。
+        keepLastYear = keep;
+        lifespanChecked = null;
+        scheduleNextBoundary();
+    }
+
+    private double agingRate(BodySnapshot body) {
+        // 只剩最后一年时停住年岁；身体的其他活动照常推进。
+        if (keepLastYear && body.vitality().remainingSeconds() <= HumanRevival.LAST_YEAR_SECONDS) {
+            return 0;
+        }
+        return agingRate;
+    }
+
+    private long lastYearMillis(BodySnapshot body) {
+        // 走到「只剩一年」的那一毫秒；长区间要在这里断开，不能一步跨过去。
+        double rate = agingRate(body);
+        if (!keepLastYear || rate == 0) {
+            return Long.MAX_VALUE;
+        }
+        double seconds = (body.vitality().remainingSeconds() - HumanRevival.LAST_YEAR_SECONDS) / rate;
+        return millisAfter(body.settledAt().elapsedMillis(), seconds);
+    }
+
+    static long millisAfter(long now, double seconds) {
+        long wait = Math.max(1, (long) Math.ceil(seconds * MILLIS_PER_SECOND));
+        // 变老倍率配得极小时要等的毫秒数会顶到 long 上限，直接相加会溢成负数，结算就原地打转。
+        return wait > Long.MAX_VALUE - now ? Long.MAX_VALUE : now + wait;
     }
 
     private void migrateModuleTags() {
@@ -532,6 +565,7 @@ final class HumanPlayerBody {
         if (step < millis && needsCultivationAdvance(body)) {
             next = Math.min(next, step);
         }
+        next = Math.min(next, lastYearMillis(body));
         long now = body.settledAt().elapsedMillis();
         long target = Math.clamp(next, Math.min(millis, now), millis);
         var guard = HumanGuardStamina.holding(body);
@@ -645,7 +679,7 @@ final class HumanPlayerBody {
     private long lifespanEndMillis(BodySnapshot body) {
         // 快照不可变：同一份快照只算一次寿元终点，每 tick 的读数不重复解寿元。
         if (body != lifespanChecked) {
-            lifespanEndMillis = BodyTimeAdvancement.nextLifespanBoundary(body, agingRate)
+            lifespanEndMillis = BodyTimeAdvancement.nextLifespanBoundary(body, agingRate(body))
                     .map(TimeCursor::elapsedMillis)
                     .orElse(Long.MAX_VALUE);
             lifespanChecked = body;
@@ -687,7 +721,7 @@ final class HumanPlayerBody {
                 (caller, requested) -> caller.equals(id.value()) && requested.equals(id),
                 (caller, body) -> TimeAdvancePlan.newBuilder()
                         .setTarget(BodyProtobuf.toTime(body.settledAt()).toBuilder().setElapsedMillis(targetMillis))
-                        .setBiologicalSecondsPerSimulationSecond(agingRate)
+                        .setBiologicalSecondsPerSimulationSecond(agingRate(body))
                         .setMode(timeMode)
                         .build(),
                 body -> sourceId == null ? Optional.empty() : store.environmentSource(sourceId), CONTENT.recipes());
@@ -1185,7 +1219,8 @@ final class HumanPlayerBody {
         return response;
     }
 
-    void revive(long millis) {
+    /** 复活并返回这次实际扣掉的寿元（生理秒）。 */
+    double revive(long millis) {
         millis = notBeforeResume(millis);
         // 死态不推进生理时间；复活命令直接使用当前宿主时刻并只扣一次寿元。
         var command = BodyCommand.newBuilder()
@@ -1205,20 +1240,32 @@ final class HumanPlayerBody {
         // 死亡重生按配置保留成长；默认全留，不提交。
         HumanGrowth.onDeath(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()))
                 .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+        return healthReceipt(request.getRequestId()).getRevival().getSpentLifespanSeconds();
     }
 
     ResponseEnvelope applyHealth(long millis, RequestEnvelope request) {
         millis = notBeforeResume(millis);
         // 独立伤害附属保留自己的事件身份与读取版本，宿主不能替它刷新版本绕过并发校验。
         settle(millis);
+        RequestEnvelope checked = keepingLastYear(request);
         ResponseEnvelope response = MeridianProtocol.decodeResponse(
-                captureRelease(() -> commands.handleHealthEffect(id.value(), MeridianProtocol.encodeRequest(request))));
+                captureRelease(() -> commands.handleHealthEffect(id.value(), MeridianProtocol.encodeRequest(checked))));
         if (response.hasCommandCommitted() && snapshot().vitality().dead()) {
             abandonPractice();
         }
         scheduleNextBoundary();
         publishGathering();
         return response;
+    }
+
+    private RequestEnvelope keepingLastYear(RequestEnvelope request) {
+        // 复活费用在这里统一封顶：管理员的复活指令也不能把最后一年扣掉，否则一醒来又寿尽。
+        BodyCommand command = request.getBodyCommand();
+        if (!keepLastYear || !command.hasReviveBody()) {
+            return request;
+        }
+        var revive = HumanRevival.keepingLastYear(command.getReviveBody(), snapshot().vitality());
+        return request.toBuilder().setBodyCommand(command.toBuilder().setReviveBody(revive)).build();
     }
 
     dev.kizuna.meridian.protocol.pb.HealthMessages.HealthResult healthReceipt(String requestId) {
@@ -1447,7 +1494,7 @@ final class HumanPlayerBody {
         if (timeMode == TimeAdvanceMode.LIFESPAN_ONLY) {
             mode = BodyTimeAdvancement.Mode.LIFESPAN_ONLY;
         }
-        boolean eventDue = BodyTimeAdvancement.nextEventBoundary(body, agingRate, mode)
+        boolean eventDue = BodyTimeAdvancement.nextEventBoundary(body, agingRate(body), mode)
                 .map(boundary -> boundary.elapsedMillis() <= targetMillis).orElse(false);
         if (targetMillis != body.settledAt().elapsedMillis() || eventDue) {
             execute(BodyCommand.newBuilder().setAdvanceTime(AdvanceTime.getDefaultInstance()));
@@ -1489,13 +1536,13 @@ final class HumanPlayerBody {
             nextBoundaryMillis = Long.MAX_VALUE;
             return;
         }
-        long existingEvent = BodyTimeAdvancement.nextEventBoundary(body, agingRate, BodyTimeAdvancement.Mode.ACTIVE)
+        long existingEvent = BodyTimeAdvancement.nextEventBoundary(body, agingRate(body), BodyTimeAdvancement.Mode.ACTIVE)
                 .map(boundary -> boundary.elapsedMillis()).orElse(Long.MAX_VALUE);
         boolean hasFatigue = body.tissueStates().stream().anyMatch(tissue -> tissue.fatigue() > 0)
                 || body.organStates().stream().anyMatch(organ -> organ.fatigueJoules() > 0);
-        nextBoundaryMillis = existingEvent;
+        nextBoundaryMillis = Math.min(existingEvent, lastYearMillis(body));
         if (motion != Motion.IDLE || hasFatigue) {
-            nextBoundaryMillis = Math.min(existingEvent, accountedMillis + 1000);
+            nextBoundaryMillis = Math.min(nextBoundaryMillis, accountedMillis + 1000);
         }
         if (needsCultivationAdvance(body)) {
             nextBoundaryMillis = Math.min(nextBoundaryMillis, accountedMillis + HumanCultivationNumbers.STEP_MILLIS);

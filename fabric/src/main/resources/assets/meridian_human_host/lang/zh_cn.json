@@ -6,6 +6,7 @@
   "message.meridian_human_host.welcome.techniques": "村民、商人、掠夺者、卫道士、唤魔者、女巫都会功法；亲手打倒他们，有机会掉下他们会的功法卷轴。",
   "message.meridian_human_host.revival.explained": "重生之后：各处的伤只回到一成，其余要慢慢养；真元在死时散尽，要重新吐纳；肌肉疲劳，休息一段时间即可恢复。经脉、境界和学会的功法都还在。",
   "message.meridian_human_host.practice.exhausted": "真元耗尽，%s已自动收功。",
+  "message.meridian_human_host.revival.little_left": "重伤复生，寿元所剩无几",
   "message.meridian_human_host.revival.weak.1": "胸口空得发慌，心跳又慢又轻，像风里的残火，谁碰一下都要灭。",
   "message.meridian_human_host.revival.weak.2": "指尖冷得麻木，喘口气都费力，真怕呛进半口水就再缓不过来。",
   "message.meridian_human_host.revival.weak.3": "脚下虚浮，风一吹就打晃，别说高处，平地摔一跤也能要命。",

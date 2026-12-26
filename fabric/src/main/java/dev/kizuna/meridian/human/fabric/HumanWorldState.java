@@ -16,6 +16,7 @@ import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.RegionRelea
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.RegionView;
 import dev.kizuna.meridian.human.protocol.pb.EnvironmentHostMessages.ReleaseResult;
 import dev.kizuna.meridian.human.server.HumanErrors;
+import dev.kizuna.meridian.human.server.HumanRevival;
 import dev.kizuna.meridian.persistence.DurableStateFile;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.ProtoWire;
@@ -199,13 +200,20 @@ final class HumanWorldState {
             requireList(nbt, "pending_credits", Tag.TAG_COMPOUND);
 
             SavedPlayers saved = readPlayers(nbt.getList("players").orElseThrow(), epoch);
+            boolean lifespanRestored = false;
+            if (HumanRevival.configured().keepLastYear()) {
+                // 寿元已经扣光的老存档一推进时间就再判死，先拉回到剩一年。
+                var bodies = saved.bodies().stream().map(HumanRevival::withLastYear).toList();
+                lifespanRestored = !bodies.equals(saved.bodies());
+                saved = new SavedPlayers(bodies, saved.receipts(), saved.breathingActions());
+            }
             var released = BodyProtobuf.fromInventory(
                     BodyMessages.QiInventory.parseFrom(nbt.getByteArray("released_qi").orElseThrow()));
             var sources = readSources(nbt.getList("environment_sources").orElseThrow(), epoch);
             var store = new InMemoryBodyStore(saved.bodies(), saved.receipts(), released, sources);
             var state = new HumanWorldState(epoch, store);
             // 旧存档的回执比 Store 保留的多，读入时已裁短；标记待保存，下次保存就把文件写小。
-            if (store.receipts().size() != saved.receipts().size()) {
+            if (lifespanRestored || store.receipts().size() != saved.receipts().size()) {
                 state.setDirty();
             }
             state.readReleaseIds(nbt.getList("release_ids").orElseThrow());

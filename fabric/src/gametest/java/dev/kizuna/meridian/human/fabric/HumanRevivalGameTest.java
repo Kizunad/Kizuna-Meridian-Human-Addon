@@ -4,6 +4,7 @@ import dev.kizuna.meridian.fabric.MeridianChannels;
 import dev.kizuna.meridian.fabric.ProtobufChannel;
 import dev.kizuna.meridian.human.server.HumanBirth;
 import dev.kizuna.meridian.human.server.HumanRevival;
+import dev.kizuna.meridian.protocol.MeridianProtocol;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
@@ -24,6 +25,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueRefe
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
@@ -51,6 +53,9 @@ public final class HumanRevivalGameTest {
     private static final double MINIMUM_HP_RATIO = 0.1;
     private static final double TOLERANCE = 0.00001;
     private static final double TEST_QI = 0.2;
+    private static final long GAME_DAY_MILLIS = 24_000 * MILLIS_PER_TICK;
+    /** 主世界约七十三分钟老一岁，两个小时早该过完最后一年。 */
+    private static final long PAST_LAST_YEAR_MILLIS = 2 * 60 * 60 * 1000;
 
     @GameTest(maxTicks = TEST_TICK_LIMIT)
     public void deathRespawnRestoresHealthSpendsLifespanAndRecoversLegWork(GameTestHelper context) {
@@ -94,6 +99,89 @@ public final class HumanRevivalGameTest {
         context.succeed();
     }
 
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void lastYearIsKeptThroughThreeDeathsADayAndAReload(GameTestHelper context) {
+        // 开局十八岁、寿限八十：先真死真复活扣到只剩一年，再开「留住最后一年」连死三次。
+        try (var fixture = new HumanTechniqueTestPlayer(context)) {
+            fixture.player.setGameMode(GameType.SURVIVAL);
+            HumanPlayerBody body = fixture.body();
+            body.keepLastYear(false);
+            int years = (int) (HumanBirth.LIFESPAN_YEARS - HumanBirth.INITIAL_AGE_YEARS) - 1;
+            for (int death = 0; death < years; death++) {
+                hurtToDeath(context, fixture, fixture.player);
+                body.revive(now(fixture.player));
+            }
+            double lastYear = body.snapshot().vitality().remainingSeconds();
+            context.assertTrue(lastYear > 0 && lastYear <= HumanBirth.SECONDS_PER_YEAR,
+                    "没有扣到只剩一年：" + lastYear);
+
+            body.keepLastYear(true);
+            ServerPlayer player = fixture.player;
+            for (int death = 0; death < 3; death++) {
+                player = killAndRespawn(context, fixture, player);
+                context.assertTrue(!body.snapshot().vitality().dead(), "最后一年里复活后仍是死态");
+            }
+            List<String> overlays = fixture.connection.packets().stream()
+                    .filter(ClientboundSystemChatPacket.class::isInstance)
+                    .map(ClientboundSystemChatPacket.class::cast)
+                    .filter(ClientboundSystemChatPacket::overlay)
+                    .map(packet -> packet.content().toString())
+                    .filter(text -> text.contains(HumanHints.REVIVAL_LITTLE_LEFT))
+                    .toList();
+            context.assertTrue(overlays.size() == 3, "没扣满一年时提示没有如实说：" + overlays);
+            double kept = body.snapshot().vitality().remainingSeconds();
+            context.assertTrue(Math.abs(kept - lastYear) < 1, "最后一年里复活还在扣寿元：" + (lastYear - kept));
+
+            // 管理员的复活指令走同一个健康入口、报的是整年费用，也不能扣掉最后一年。
+            hurtToDeath(context, fixture, player);
+            var commanded = body.applyHealth(now(player), RequestEnvelope.newBuilder()
+                    .setProtocolVersion(MeridianProtocol.VERSION)
+                    .setRequestId(UUID.randomUUID().toString())
+                    .setBodyCommand(BodyCommand.newBuilder()
+                            .setBodyId(body.snapshot().id().value())
+                            .setExpectedRevision(body.snapshot().revision())
+                            .setReviveBody(HumanRevival.request("debug_test:revival")))
+                    .build());
+            context.assertTrue(commanded.hasCommandCommitted(), "复活指令未提交：" + commanded);
+            kept = body.snapshot().vitality().remainingSeconds();
+            context.assertTrue(Math.abs(kept - lastYear) < 1, "复活指令扣掉了最后一年：" + (lastYear - kept));
+
+            // 存档重进：同一份存档各读一次，一具开着、一具关着。往后推一天，再推到早该寿尽的时候。
+            var saved = fixture.state().save(new CompoundTag());
+            HumanPlayerBody reloaded = HumanWorldState.read(saved).find(player.getUUID());
+            HumanPlayerBody unguarded = HumanWorldState.read(saved).find(player.getUUID());
+            reloaded.keepLastYear(true);
+            unguarded.keepLastYear(false);
+            long now = now(player);
+            reloaded.resume(now);
+            unguarded.resume(now);
+            reloaded.settle(now + GAME_DAY_MILLIS);
+            context.assertTrue(!reloaded.snapshot().vitality().dead(), "重进后过了一天，人死了");
+            reloaded.settle(now + PAST_LAST_YEAR_MILLIS);
+            unguarded.settle(now + PAST_LAST_YEAR_MILLIS);
+            context.assertTrue(!reloaded.snapshot().vitality().dead(), "重进后没有停在最后一年");
+            context.assertTrue(Math.abs(reloaded.snapshot().vitality().remainingSeconds() - kept) < 1,
+                    "停在最后一年时年岁还在走");
+            context.assertTrue(unguarded.snapshot().vitality().dead(), "关着时不该停住年岁，对照没有寿尽");
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void longIdleStopsAtTheLastYearInsteadOfSkippingPastIt(GameTestHelper context) {
+        // 挂机的身体可能很久才结算一次，一大段时间也要停在最后一年，不能一步跨到寿尽。
+        long start = now(context.getLevel().getServer().overworld().getGameTime());
+        var body = HumanPlayerBody.born(UUID.randomUUID(), UUID.randomUUID().toString(), start);
+        body.keepLastYear(true);
+        double seconds = HumanBirth.LIFESPAN_YEARS * HumanBirth.SECONDS_PER_YEAR / HumanPlayerBody.AGING_RATE;
+        body.settle(start + (long) (seconds * 1000));
+        var vitality = body.snapshot().vitality();
+        context.assertTrue(!vitality.dead(), "一大段时间直接跨过了最后一年");
+        context.assertTrue(Math.abs(vitality.remainingSeconds() - HumanBirth.SECONDS_PER_YEAR)
+                < HumanPlayerBody.AGING_RATE, "没有停在最后一年：" + vitality.remainingSeconds());
+        context.succeed();
+    }
+
     private static void prepare(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
         // 真实功法的测试目录只降低资源门槛，腿槽、做功和效果仍来自发布目录。
         fixture.player.setGameMode(GameType.SURVIVAL);
@@ -112,7 +200,21 @@ public final class HumanRevivalGameTest {
 
     static ServerPlayer killAndRespawn(GameTestHelper context, HumanTechniqueTestPlayer fixture,
                                        ServerPlayer player) {
-        // 可信躯干大伤害通过人体蔓延耗尽所有部位，再走原版死亡和客户端重生指令。重生过的玩家传当前实体。
+        // 先让身体死，再走原版死亡和客户端重生指令。重生过的玩家传当前实体。
+        hurtToDeath(context, fixture, player);
+        player.hurtServer(player.level(), player.damageSources().genericKill(), LETHAL_DAMAGE);
+        context.assertTrue(fixture.body().snapshot().vitality().dead(), "玩家死亡没有记录到身体");
+        context.assertTrue(!player.isAlive(), "原版玩家未死亡");
+        // 26.2 死亡后要等客户端重生流程才重新计加载期，直接调玩家管理器会让新玩家一直无敌。
+        player.connection.handleClientCommand(
+                new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+        var revived = player.level().getServer().getPlayerList().getPlayer(player.getUUID());
+        revived.setNoGravity(true /* noGravity */);
+        return revived;
+    }
+
+    private static void hurtToDeath(GameTestHelper context, HumanTechniqueTestPlayer fixture, ServerPlayer player) {
+        // 可信躯干大伤害通过人体蔓延耗尽所有部位。
         // 重生后的身体每 tick 都在恢复，先结算到现在再读版本，伤害命令才不会撞版本。
         fixture.body().settle(now(player));
         var hit = HealthTarget.newBuilder().setPartId("chest").build();
@@ -135,15 +237,7 @@ public final class HumanRevivalGameTest {
                 .build();
         var result = fixture.body().applyHealth(now(player), request);
         context.assertTrue(result.hasCommandCommitted(), "致死伤害未提交：" + result);
-        player.hurtServer(player.level(), player.damageSources().genericKill(), LETHAL_DAMAGE);
-        context.assertTrue(fixture.body().snapshot().vitality().dead(), "玩家死亡没有记录到身体");
-        context.assertTrue(!player.isAlive(), "原版玩家未死亡");
-        // 26.2 死亡后要等客户端重生流程才重新计加载期，直接调玩家管理器会让新玩家一直无敌。
-        player.connection.handleClientCommand(
-                new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
-        var revived = player.level().getServer().getPlayerList().getPlayer(player.getUUID());
-        revived.setNoGravity(true /* noGravity */);
-        return revived;
+        context.assertTrue(fixture.body().snapshot().vitality().dead(), "致死伤害后身体仍活着");
     }
 
     private static void verifyRevival(GameTestHelper context, HumanTechniqueTestPlayer fixture,
@@ -271,6 +365,10 @@ public final class HumanRevivalGameTest {
 
     private static long now(ServerPlayer player) {
         // 与 Human 生产调度使用相同的服务端世界时钟。
-        return player.level().getServer().overworld().getGameTime() * MILLIS_PER_TICK;
+        return now(player.level().getServer().overworld().getGameTime());
+    }
+
+    private static long now(long gameTime) {
+        return gameTime * MILLIS_PER_TICK;
     }
 }

@@ -143,7 +143,7 @@ Minecraft 原版事件由独立 Meridian Vanilla Damage Addon 接线：护甲阶
 
 `ServerPlayerEvents.AFTER_RESPAWN` 的 `alive=false` 分支对原 UUID 的死态身体提交 Framework `ReviveBody`。部位、组织和器官 HP 至少恢复到上限的 10%，原本较高的保留；全身有做功能力的肌肉疲劳置满，随后按既有曲线自然恢复。模型没有独立流血、骨折字段；经脉结构损伤和开合、境界、功法与残卷进度保留，死亡已释放的真元不会补回。Healing 随后同步红心，Damage 可继续命中。
 
-费用在 `server/src/main/resources/meridian-human-revival.toml` 的 `lifespan_cost_years`，初值 `1.0` 年，一年为 `31557600` 生理秒。重生一次提示「大难不死，元气大伤，折损一年寿元」。寿元不足仍复活、余额扣到零，下一次时间推进会寿尽判死。换维度或 `alive=true` 不复活、不扣费；类人生物死亡不自动复活。Debug 的 `revive [targets]` 复用同一份 Human 费用和可信命令。
+费用在 `server/src/main/resources/meridian-human-revival.toml` 的 `lifespan_cost_years`，初值 `1.0` 年，一年为 `31557600` 生理秒。重生一次提示「大难不死，元气大伤，折损一年寿元」。寿元不足仍复活、余额扣到零，下一次时间推进会寿尽判死。同一份配置在服务端 `config/meridian-human-revival.toml` 可改；`keep_last_year`（默认 `true`）开着时，复活最多扣到只剩一年，此后不再扣，自然年龄也停住，已经扣光的存档读档时拉回到剩一年；没扣满一次费用的复活改提示「重伤复生，寿元所剩无几」。关掉时照上文扣到零并寿尽。换维度或 `alive=true` 不复活、不扣费；类人生物死亡不自动复活。Debug 的 `revive [targets]` 复用同一份 Human 费用和可信命令，同样不扣最后一年。
 
 复活那一刻另在聊天栏发一句灰色斜体的虚弱提示（`message.meridian_human_host.revival.weak.1`–`16`），随机挑，同一名玩家连着两次不重样，上一句记在玩家附件 `meridian_human_host:revival_line` 上。别的附属用 `HumanRevivalLines.register(条件, 语言键)` 登记只给某类玩家（例如某个出身）的句子，和通用句混着抽。死线不变：复活后各部位回到上限一成，全身合计仍低于两成，再挨任何一下伤都会判死，直到慢慢养过两成；提示的句子就是在提醒这一点。
 

@@ -80,6 +80,14 @@ public class HumanPlayerBodyStampTest {
         assertBoundary(nether, NETHER_REMAINING_SECONDS, netherRate, EXPECTED_BOUNDARY_MILLIS);
     }
 
+    @Test
+    public void lastYearFarBeyondTheClockIsNever() {
+        // 变老倍率配得极小时，到最后一年的毫秒数超过 long：当作永远不到，不能溢成负数让结清原地打转。
+        assertEquals(SETTLED_MILLIS + 1_500, HumanPlayerBody.millisAfter(SETTLED_MILLIS, 1.5));
+        assertEquals(SETTLED_MILLIS + 1, HumanPlayerBody.millisAfter(SETTLED_MILLIS, 0));
+        assertEquals(Long.MAX_VALUE, HumanPlayerBody.millisAfter(SETTLED_MILLIS, 1e18));
+    }
+
     private static void assertBoundary(HumanPlayerBody body, double remainingSeconds,
                                        double agingRate, long expectedBoundaryMillis) {
         long boundary = BodyTimeAdvancement.nextLifespanBoundary(body.snapshot(), agingRate)
@@ -104,7 +112,10 @@ public class HumanPlayerBodyStampTest {
         var shortened = saved.toBuilder()
                 .setVitality(shortenedVitality)
                 .build();
-        return new HumanPlayerBody(BodyProtobuf.fromMessage(shortened), born.receipts(), born.releasedQi());
+        var body = new HumanPlayerBody(BodyProtobuf.fromMessage(shortened), born.receipts(), born.releasedQi());
+        // 这几条测的是寿终那一刻；默认的「留住最后一年」会让人停在一年上，永远走不到。
+        body.keepLastYear(false);
+        return body;
     }
 
     private static HumanPlayerBody born() {

@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.sounds.MeridianSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.DrawStrengthArm;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -222,9 +223,9 @@ public final class HumanProjectileEffects {
 
     private void playShot(LaunchProjectile settings, float pitch) {
         // 使用施放者自己的声音类别，玩家与敌对生物分别进入对应音量滑块。
-        var sound = SoundEvents.ARROW_SHOOT;
+        var sound = MeridianSounds.get("weapon.bow.release");
         if (settings.getProjectileWeapon() == ProjectileWeaponCategory.CROSSBOW) {
-            sound = SoundEvents.CROSSBOW_SHOOT;
+            sound = MeridianSounds.get("weapon.crossbow.release");
         }
         actor.level().playSound(null, actor.getX(), actor.getY(), actor.getZ(), sound,
                 actor.getSoundSource(), SOUND_VOLUME, pitch);

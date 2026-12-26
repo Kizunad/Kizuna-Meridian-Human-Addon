@@ -283,6 +283,8 @@ public final class HumanBodyViewTrafficGameTest {
                 .setVitality(shortenedVitality)
                 .build();
         var boundaryBody = new HumanPlayerBody(BodyProtobuf.fromMessage(shortened), born.receipts(), born.releasedQi());
+        // 测的是寿尽那一刻；默认的「留住最后一年」会让人停在一年上，永远走不到。
+        boundaryBody.keepLastYear(false);
         boundaryBody.selectEnvironment("test:" + dimensionId, dimensionId, startMillis);
         double agingRate = HumanAgingRules.configured().agingRate(dimensionId);
         long boundaryMillis = BodyTimeAdvancement.nextLifespanBoundary(boundaryBody.snapshot(), agingRate)

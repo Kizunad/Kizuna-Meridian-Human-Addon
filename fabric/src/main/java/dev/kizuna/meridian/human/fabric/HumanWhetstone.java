@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import dev.kizuna.meridian.core.Anatomy;
 import dev.kizuna.meridian.core.TissueCapabilities;
 import dev.kizuna.meridian.human.server.HumanWhetstoneRules;
+import dev.kizuna.meridian.sounds.MeridianSounds;
 import dev.kizuna.playeranimation.server.ServerPlayerAnimations;
 import java.util.HashMap;
 import java.util.List;
@@ -22,7 +23,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
@@ -123,8 +123,8 @@ public final class HumanWhetstone {
         }
         var level = (ServerLevel) player.level();
         var at = player.getEyePosition().add(player.getLookAngle().scale(0.6)).add(0, -0.45, 0);
-        level.playSound(null, at.x, at.y, at.z, SoundEvents.GRINDSTONE_USE, SoundSource.PLAYERS, 0.35f,
-                1.3f + player.getRandom().nextFloat() * 0.2f);
+        level.playSound(null, at.x, at.y, at.z, MeridianSounds.get("weapon.whetstone"), SoundSource.PLAYERS, 0.5f,
+                0.95f + player.getRandom().nextFloat() * 0.1f);
         level.sendParticles(ParticleTypes.ELECTRIC_SPARK, at.x, at.y, at.z, 3, 0.08, 0.04, 0.08, 0.02);
     }
 
@@ -148,8 +148,9 @@ public final class HumanWhetstone {
         blade.setDamageValue(blade.getDamageValue() - repair);
         blade.set(SHARPENED, count + 1);
         var at = player.position();
-        player.level().playSound(null, at.x, at.y + 1, at.z, SoundEvents.GRINDSTONE_USE, SoundSource.PLAYERS,
-                0.6f, 1.8f);
+        player.level().playSound(null, at.x, at.y + 1, at.z,
+                MeridianSounds.get("weapon.whetstone.done"), SoundSource.PLAYERS,
+                0.6f, 1);
         return true;
     }
 
@@ -169,7 +170,8 @@ public final class HumanWhetstone {
         player.getCooldowns().addCooldown(WHETSTONE.getDefaultInstance(), SLIP_COOLDOWN_TICKS);
         var level = (ServerLevel) player.level();
         var at = player.getEyePosition().add(player.getLookAngle().scale(0.6)).add(0, -0.45, 0);
-        level.playSound(null, at.x, at.y, at.z, SoundEvents.AXE_SCRAPE, SoundSource.PLAYERS, 0.5f, 0.6f);
+        level.playSound(null, at.x, at.y, at.z,
+                MeridianSounds.get("weapon.whetstone.slip"), SoundSource.PLAYERS, 0.5f, 1);
         level.sendParticles(ParticleTypes.ELECTRIC_SPARK, at.x, at.y, at.z, 1, 0.04, 0.02, 0.04, 0.0);
     }
 

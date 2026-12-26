@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.human.fabric;
 
+import dev.kizuna.meridian.sounds.MeridianSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
@@ -28,7 +29,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
@@ -221,8 +221,8 @@ public final class HumanLimbStrikes {
     }
 
     private void playAttackSound() {
-        // 拳脚没有原版武器分类，统一播放一次服务端重击声，类别由宿主按施放者给出。
-        actor.level().playSound(null, actor.getX(), actor.getY(), actor.getZ(), SoundEvents.PLAYER_ATTACK_STRONG,
+        // 拳脚没有原版武器分类，统一播放一次拳掌带风声，类别由宿主按施放者给出。
+        actor.level().playSound(null, actor.getX(), actor.getY(), actor.getZ(), MeridianSounds.get("weapon.fist.swing"),
                 host.soundSource(), ATTACK_SOUND_VOLUME, ATTACK_SOUND_PITCH);
     }
 

@@ -6,6 +6,7 @@
   "message.meridian_human_host.welcome.techniques": "Villagers, traders, pillagers, vindicators, evokers and witches all know techniques; defeat one yourself and it may drop a scroll of what it knew.",
   "message.meridian_human_host.revival.explained": "After respawning: every wound comes back only to one tenth and the rest heals slowly; your qi scattered at death, so breathe it in again; your muscles are spent and recover with rest. Meridians, realm and learned techniques are kept.",
   "message.meridian_human_host.practice.exhausted": "Out of True Qi; %s has stopped.",
+  "message.meridian_human_host.revival.little_left": "Revived from mortal wounds. Little of your lifespan remains",
   "message.meridian_human_host.revival.weak.1": "Your chest feels hollow, each heartbeat slow and faint like a dying ember any touch could snuff out.",
   "message.meridian_human_host.revival.weak.2": "Your fingers are numb with cold and every breath drags, as if a sip of water could choke the life out of you.",
   "message.meridian_human_host.revival.weak.3": "Your footing feels light as smoke in the wind; even a stumble on flat ground could kill you now, let alone a fall from height.",

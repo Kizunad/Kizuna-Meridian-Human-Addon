@@ -12,6 +12,8 @@ final class HumanHints {
     static final String REVIVAL_TAG = "meridian.hint.human.revival";
     static final String WELCOME_NOTES = "message.meridian_human_host.welcome.notes";
     static final String WELCOME_TECHNIQUES = "message.meridian_human_host.welcome.techniques";
+    /** 没扣满一次复活费用时的动作栏提示：寿元到了头，不说折损几年。 */
+    static final String REVIVAL_LITTLE_LEFT = "message.meridian_human_host.revival.little_left";
     static final String REVIVAL_EXPLAINED = "message.meridian_human_host.revival.explained";
     /** 打开修炼页的按键登记在库存界面框架里，这里只引用键名，显示玩家实际绑定的键。 */
     private static final String WORKSPACE_KEY = "key.kizuna_inventory_ui.workspace";
