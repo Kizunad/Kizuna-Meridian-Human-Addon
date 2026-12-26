@@ -1,0 +1,10 @@
+syntax = "proto3";
+package kizuna.meridian.human.v1;
+option java_package = "dev.kizuna.meridian.human.protocol.pb";
+option java_outer_classname = "HumanBreathingMessages";
+
+// 被睡觉打断的自动吐纳，存在 addon_progress["meridian_human:breathing_intent"]；没有这个键的旧身体等于没有要接的。
+message BreathingIntent {
+  int32 schema_version = 1; // 当前为 1。
+  bool resume_automatic = 2; // 躺下时自动吐纳开着，起床后由服务端接上；接上或玩家自己改主意后清掉。
+}

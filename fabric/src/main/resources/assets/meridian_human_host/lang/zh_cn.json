@@ -38,6 +38,8 @@
   "commands.meridian_human_host.body.realm.name.wandering_qi": "游炁",
   "commands.meridian_human_host.body.realm.name.true_qi": "真炁",
   "meridian_human_host.sleep.rested": "睡醒后全身疲劳减轻，并恢复了部分生命值。",
+  "meridian_human_host.sleep.rested_breathing": "睡醒后全身疲劳减轻，并恢复了部分生命值；自动吐纳已恢复。",
+  "meridian_human_host.breathing.resumed": "自动吐纳已恢复",
   "meridian_tag.human.hand_meridian": "手臂经脉",
   "meridian_tag.human.foot_meridian": "腿部经脉",
   "meridian_tag.human.meridian_wood": "木行经脉",

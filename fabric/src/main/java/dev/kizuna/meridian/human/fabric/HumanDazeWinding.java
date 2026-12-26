@@ -35,7 +35,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 落点的后果：式上写了落点、这一下落在头部组挂眩晕，落在躯干组挂岔气，档位按 {@link HumanDazeRules}。
- * 岔气挂到玩家身上时，照睡觉那样收功、断开运功吐纳，并把肌肉的耐力回复和呼吸器官的摄入压慢到状态结束。
+ * 岔气挂到玩家身上时，照睡觉那样收功、断开运功吐纳，并把肌肉的耐力回复和呼吸器官的摄入压慢到状态结束；
+ * 状态结束后宿主把修炼场景接回，吐纳由玩家自己再开。
  */
 final class HumanDazeWinding {
     static final String DAZED = "meridian_technique:dazed";
@@ -124,6 +125,11 @@ final class HumanDazeWinding {
         return effect.map(TechniqueAfflictions::bodyScale).orElse(UNCHANGED);
     }
 
+    static boolean active(ServerPlayer player) {
+        // 岔气还挂在身上。
+        return player.hasEffect(TechniqueStatusBenefits.get(WINDED).effect());
+    }
+
     private static void winded(LivingEntity target, StatusBenefit status) {
         // 只管玩家身体：收功、断开运功吐纳（和睡觉打断同一条路），再压回复到这次岔气结束。
         if (!(target instanceof ServerPlayer player)) {
@@ -145,6 +151,8 @@ final class HumanDazeWinding {
         long millis = HumanTechniqueHost.nowMillis();
         HumanBreathingPractice.end(player);
         body.disconnectGathering(millis);
+        // 睡觉打断、还等着接的自动吐纳也一并断掉：岔气打断的不自己接。
+        body.forgetBreathing();
         MobEffectInstance instance = player.getEffect(TechniqueStatusBenefits.get(status.getId()).effect());
         if (instance != null) {
             slowRecovery(body, millis, instance.getDuration() * MILLIS_PER_TICK,

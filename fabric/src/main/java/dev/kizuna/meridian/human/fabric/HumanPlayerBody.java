@@ -148,6 +148,10 @@ final class HumanPlayerBody {
     private Function<BodySnapshot, Optional<TechniqueHost.Submission>> pendingGuardRelease =
             ignored -> Optional.empty();
     private BreathingView lastBreathing = BreathingView.getDefaultInstance();
+    /** 躺下时打断的自动吐纳，起床后要接上；身体进度里那份的内存副本，免得每 tick 解包。 */
+    private boolean breathingToResume;
+    /** 起床后因耐力不够等着：和自动吐纳自己的等待一样，要到恢复线才接。 */
+    private boolean resumeWaitsForStamina;
     private BodySnapshot cultivationChecked;
     private boolean cultivationNeeded;
     private BodySnapshot lifespanChecked;
@@ -185,6 +189,7 @@ final class HumanPlayerBody {
         if (saved.addonProgress().containsKey(HumanInheritance.PROGRESS)) {
             HumanInheritance.receive(this);
         }
+        breathingToResume = HumanBreathingIntent.saved(saved);
         migrateModuleTags();
         migrateTraining();
         if (!saved.addonProgress().containsKey(HumanProgressionProtocol.PROGRESS_KEY)) {
@@ -327,6 +332,7 @@ final class HumanPlayerBody {
                 || previous.getMiddleJiaoScrollRead() && !progress.getMiddleJiaoScrollRead()) {
             // 只在撤权时结束旧活动；阅读新卷不会断开已经接好的吐纳会话。
             disconnectGathering(targetMillis);
+            forgetBreathing();
         }
         PlayerProgress savedProgress = progress.toBuilder()
                 .clearBasicBreathingGranted()
@@ -773,6 +779,10 @@ final class HumanPlayerBody {
             // 肺炼期间肺忙于炼化，开始吐纳与纳气都要等炼化收尾；结束与查看照常。
             return gatheringFailure(request, FailureCode.ORGAN_BUSY);
         }
+        if (cancelsBreathing(request)) {
+            // 躺着或等耐力时玩家按了结束、取消了自动，起床后就不再替他接上。
+            forgetBreathing();
+        }
         if (gathering == null) {
             // 修炼场景关着（躺在床上等）：回忙，不能当成宿主故障把身体暂停。
             return gatheringFailure(request, FailureCode.GATHERING_BUSY);
@@ -786,6 +796,11 @@ final class HumanPlayerBody {
                     () -> gathering.handle(request.toByteArray())));
             if (response.hasView()) {
                 lastBreathing = response.getView().getBreathing();
+                if (lastBreathing.getActive()) {
+                    // 吐纳已经开着（自己接上的，或玩家先动手开的），没有要接的了。
+                    forgetBreathing();
+                }
+                return response.toBuilder().setView(showResume(response.getView())).build();
             }
             return response;
         } catch (com.google.protobuf.InvalidProtocolBufferException failure) {
@@ -806,6 +821,15 @@ final class HumanPlayerBody {
                 .setRequestId(request.getRequestId())
                 .setFailure(failure)
                 .build();
+    }
+
+    private static boolean cancelsBreathing(GatheringRequest request) {
+        if (!request.hasBreath()) {
+            return false;
+        }
+        BreathControl control = request.getBreath();
+        return control.getAction() == BreathAction.END_BREATHING
+                || control.getAction() == BreathAction.SET_AUTOMATIC_BREATHING && !control.getAutomatic();
     }
 
     private static boolean startsBreathing(GatheringRequest request) {
@@ -841,6 +865,10 @@ final class HumanPlayerBody {
                 .anyMatch(breathingOrganIds()::contains);
         if (usesLungs && (lastBreathing.getActive() || lastBreathing.getAutomatic())) {
             stopBreathing(millis);
+        }
+        if (usesLungs) {
+            // 肺炼停掉的自动吐纳本来就不自己续，等着接的那份同样作罢。
+            forgetBreathing();
         }
         HumanOrganRefining.Batch batch = HumanOrganRefining.batch(snapshot(), effect, recipes);
         if (batch.changesBody()) {
@@ -888,8 +916,95 @@ final class HumanPlayerBody {
             GatheringView view = gathering.view();
             lastBreathing = view.getBreathing();
             gatheringOutput.accept(GatheringResponse.newBuilder().setProtocolVersion(1)
-                    .setRequestId("state").setView(view).build());
+                    .setRequestId("state").setView(showResume(view)).build());
         }
+    }
+
+    void rememberBreathing(long millis) {
+        millis = notBeforeResume(millis);
+        // 躺下关场景之前调用：自动吐纳开着（含等耐力恢复）就记在身体上；上一觉还没接上的那份照留。
+        if (lastBreathing.getAutomatic() && !breathingToResume) {
+            settle(millis);
+            writeBreathingIntent(true /* resume */);
+        }
+    }
+
+    void forgetBreathing() {
+        // 结束、撤权、死亡、岔气、清醒着换维度或下线：不再替玩家接上。
+        if (breathingToResume) {
+            writeBreathingIntent(false /* resume */);
+        }
+    }
+
+    private void writeBreathingIntent(boolean resume) {
+        replaceProgress(HumanBreathingIntent.KEY, HumanBreathingIntent.pack(resume));
+        breathingToResume = resume;
+        resumeWaitsForStamina = false;
+    }
+
+    boolean breathingToResume() {
+        return breathingToResume;
+    }
+
+    boolean resumeBreathing(long millis) {
+        millis = notBeforeResume(millis);
+        // 起床后接上躺下时打断的自动吐纳，走玩家点「开始」的同一个请求；条件不够就留着意图，下次再看。
+        if (!breathingToResume) {
+            return false;
+        }
+        if (snapshot().vitality().dead()) {
+            forgetBreathing();
+            return false;
+        }
+        if (gathering == null || !learnedGathering() && !hasBasicBreathingGrant() || refiningBreathingOrgan()) {
+            // 会话没接回、出身授权还没到、肺炼没收尾，都等着。
+            return false;
+        }
+        settle(millis);
+        BreathingView current = gathering.view().getBreathing();
+        if (current.getCapacityLiters() <= 0) {
+            // 呼吸器官坏了，自动吐纳自己也是直接停，不等。
+            forgetBreathing();
+            publishGathering();
+            return false;
+        }
+        double needed = resumeWaitsForStamina ? current.getAutomaticResumeStaminaRatio()
+                : current.getAutomaticMinimumStaminaRatio();
+        if (current.getStaminaRatio() < needed) {
+            if (!resumeWaitsForStamina) {
+                resumeWaitsForStamina = true;
+                publishGathering();
+            }
+            return false;
+        }
+        BreathControl control = BreathControl.newBuilder()
+                .setAction(BreathAction.BEGIN_BREATHING)
+                .setAutomatic(true /* automatic */)
+                .setSequence(current.getSequence() + 1)
+                .build();
+        GatheringResponse started = gather(millis, GatheringRequest.newBuilder()
+                .setProtocolVersion(GATHERING_PROTOCOL_VERSION)
+                .setRequestId(UUID.randomUUID().toString())
+                .setBodyId(id.value())
+                .setBreath(control)
+                .build());
+        if (started.hasFailure()) {
+            return false;
+        }
+        gatheringOutput.accept(started);
+        return true;
+    }
+
+    private GatheringView showResume(GatheringView view) {
+        // 等着接上时，窗口里和自动吐纳自己等耐力时一个样：自动仍勾着，写明在等什么。
+        if (!breathingToResume || view.getBreathing().getActive()) {
+            return view;
+        }
+        var breathing = view.getBreathing().toBuilder().setAutomatic(true /* automatic */);
+        if (resumeWaitsForStamina) {
+            breathing.setStatus(HumanBreathingIntent.WAITING_STAMINA);
+        }
+        return view.toBuilder().setBreathing(breathing).build();
     }
 
     void disconnectGathering(long millis) {
@@ -1042,7 +1157,7 @@ final class HumanPlayerBody {
         HumanGrowth.addLoads(body, loads,
                         dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource.GROWTH_SOURCE_TRAINING,
                         HumanTraining.SOURCE_ID)
-                .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+                .ifPresent(change -> replaceProgress(change.getId(), change.getProgress()));
     }
 
     HumanTraining.Readiness methodReadiness() {
@@ -1063,7 +1178,7 @@ final class HumanPlayerBody {
         var change = HumanGrowth.addLoads(body, loads,
                 dev.kizuna.meridian.human.protocol.pb.HumanGrowthMessages.GrowthSource.GROWTH_SOURCE_TRAINING,
                 techniqueId);
-        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        change.ifPresent(progress -> replaceProgress(progress.getId(), progress.getProgress()));
         return change.isPresent();
     }
 
@@ -1078,7 +1193,7 @@ final class HumanPlayerBody {
         var rules = HumanGrowthRules.configured();
         var change = HumanGrowth.addTimedShare(body, HumanTraining.methodLoads(body, methodId, rules), methodId, day,
                 rules);
-        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        change.ifPresent(progress -> replaceProgress(progress.getId(), progress.getProgress()));
         return change.isPresent();
     }
 
@@ -1092,7 +1207,7 @@ final class HumanPlayerBody {
             return new Meal(0, false);
         }
         var change = HumanMeals.eat(body, foodId, day, HumanGrowthRules.configured());
-        change.ifPresent(progress -> replacePracticeProgress(progress.getId(), progress.getProgress()));
+        change.ifPresent(progress -> replaceProgress(progress.getId(), progress.getProgress()));
         return new Meal(HumanMeals.digestion(body), change.isPresent());
     }
 
@@ -1106,17 +1221,17 @@ final class HumanPlayerBody {
         if (!body.getAddonProgressMap().containsKey(HumanGrowth.KEY) || body.getVitality().getDead()) {
             return;
         }
-        HumanGrowth.settle(body).ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+        HumanGrowth.settle(body).ifPresent(change -> replaceProgress(change.getId(), change.getProgress()));
         var sync = HumanGrowth.partLimits(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()));
         if (sync.isPresent() && applyGrowthHealth(millis, BodyCommand.newBuilder()
                 .setSetPartHealthLimits(sync.get().limits()))) {
-            replacePracticeProgress(sync.get().progress().getId(), sync.get().progress().getProgress());
+            replaceProgress(sync.get().progress().getId(), sync.get().progress().getProgress());
         }
         // 器官容量（肾）同样按差额写；缩到装不下已存真元时框架拒绝，账不动，下次再试。
         var capacities = HumanGrowth.organCapacities(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()));
         if (capacities.isPresent() && applyGrowthHealth(millis, BodyCommand.newBuilder()
                 .setSetOrganCapacities(capacities.get().capacities()))) {
-            replacePracticeProgress(capacities.get().progress().getId(), capacities.get().progress().getProgress());
+            replaceProgress(capacities.get().progress().getId(), capacities.get().progress().getProgress());
         }
     }
 
@@ -1239,7 +1354,7 @@ final class HumanPlayerBody {
         }
         // 死亡重生按配置保留成长；默认全留，不提交。
         HumanGrowth.onDeath(dev.kizuna.meridian.protocol.BodyProtobuf.toMessage(snapshot()))
-                .ifPresent(change -> replacePracticeProgress(change.getId(), change.getProgress()));
+                .ifPresent(change -> replaceProgress(change.getId(), change.getProgress()));
         return healthReceipt(request.getRequestId()).getRevival().getSpentLifespanSeconds();
     }
 
@@ -1424,15 +1539,15 @@ final class HumanPlayerBody {
         var body = snapshot();
         var abandoned = TechniqueBreathingPractice.abandoned(body);
         if (!BreathingModifiers.NORMAL.equals(BreathingModifiers.read(body))) {
-            replacePracticeProgress(BreathingModifiers.KEY, BreathingModifiers.NORMAL.pack());
+            replaceProgress(BreathingModifiers.KEY, BreathingModifiers.NORMAL.pack());
         }
-        abandoned.ifPresent(state -> replacePracticeProgress(TechniqueBreathingPractice.KEY, state));
+        abandoned.ifPresent(state -> replaceProgress(TechniqueBreathingPractice.KEY, state));
         if (abandoned.isPresent()) {
             practiceEnd.run();
         }
     }
 
-    private void replacePracticeProgress(String key, com.google.protobuf.Any value) {
+    private void replaceProgress(String key, com.google.protobuf.Any value) {
         // 每次重新读取版本，重读档在两次写之间中断后可继续清理。
         var change = SetAddonProgress.newBuilder()
                 .setId(key)

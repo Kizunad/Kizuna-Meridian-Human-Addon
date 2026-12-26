@@ -3,6 +3,8 @@ package dev.kizuna.meridian.human.fabric;
 /** 指令反馈的 lang 键；文案在 assets/meridian_human_host/lang，部位、组织、器官名沿用解剖数据中文名。 */
 final class HumanLang {
     static final String SLEEP_RESTED = "meridian_human_host.sleep.rested";
+    static final String SLEEP_RESTED_BREATHING = "meridian_human_host.sleep.rested_breathing";
+    static final String BREATHING_RESUMED = "meridian_human_host.breathing.resumed";
     static final String GUARD_SHIELD_RAISED = "meridian_human_host.guard.shield_raised";
     static final String TARGET_NOT_PLAYER = "commands.meridian_human_host.target_not_player";
     static final String STATUS_NO_BODY = "commands.meridian_human_host.status.no_body";

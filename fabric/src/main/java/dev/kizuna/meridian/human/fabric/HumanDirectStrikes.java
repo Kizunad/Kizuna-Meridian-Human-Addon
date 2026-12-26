@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.BooleanSupplier;
 
 /**
  * 肢击的直接路：这一下指定了部位、带透劲或带命中附带，而且目标绑了身体。
@@ -62,12 +63,10 @@ final class HumanDirectStrikes {
             return false;
         }
         OptionalDouble organShare = OptionalDouble.empty();
-        double armorMultiplier = 1;
         if (strike.hasPenetration()) {
             organShare = OptionalDouble.of(strike.getPenetration().getOrganShare().getValue());
-            armorMultiplier = strike.getPenetration().getArmorMultiplier().getValue();
         }
-        var extras = new VanillaDamageFabric.DirectExtras(organShare, armorMultiplier,
+        var extras = new VanillaDamageFabric.DirectExtras(organShare, armorMultiplier(strike),
                 modifiers(body, part.get(), strike.getAttachmentsList()));
         double bodyHp = VanillaDamageFabric.bodyHp(vanillaDose);
         boolean damaged = VanillaDamageFabric.damageDirect(
@@ -85,7 +84,8 @@ final class HumanDirectStrikes {
         ServerLevel level = (ServerLevel) target.level();
         boolean damaged;
         if (strike.hasPenetration()) {
-            damaged = hurtThroughArmor(level, target, source, strike, vanillaDose);
+            damaged = discounted(target, ARMOR_DISCOUNT, armorMultiplier(strike),
+                    () -> target.hurtServer(level, source, vanillaDose));
         } else {
             damaged = target.hurtServer(level, source, vanillaDose);
         }
@@ -107,24 +107,27 @@ final class HumanDirectStrikes {
         }
     }
 
-    private static boolean hurtThroughArmor(ServerLevel level, LivingEntity target, DamageSource source,
-                                            LimbStrike strike, float vanillaDose) {
+    static double armorMultiplier(LimbStrike strike) {
+        // 这一下自己声明的局部护甲倍数，没带透劲的是 1。
+        return strike.hasPenetration() ? strike.getPenetration().getArmorMultiplier().getValue() : 1;
+    }
+
+    static boolean discounted(LivingEntity target, Identifier id, double multiplier, BooleanSupplier hurt) {
         // 原版按全身护甲值和韧性减伤：打之前给两项各挂一条「乘倍数」的临时修正，打完不论成没成都摘掉。
-        double multiplier = strike.getPenetration().getArmorMultiplier().getValue();
-        var discount = new AttributeModifier(ARMOR_DISCOUNT, multiplier - 1,
+        var discount = new AttributeModifier(id, multiplier - 1,
                 AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         List<AttributeInstance> discounted = new ArrayList<>();
         for (Holder<Attribute> attribute : List.of(Attributes.ARMOR, Attributes.ARMOR_TOUGHNESS)) {
             AttributeInstance instance = target.getAttribute(attribute);
-            if (instance != null && !instance.hasModifier(ARMOR_DISCOUNT)) {
+            if (instance != null && !instance.hasModifier(id)) {
                 instance.addTransientModifier(discount);
                 discounted.add(instance);
             }
         }
         try {
-            return target.hurtServer(level, source, vanillaDose);
+            return hurt.getAsBoolean();
         } finally {
-            discounted.forEach(instance -> instance.removeModifier(ARMOR_DISCOUNT));
+            discounted.forEach(instance -> instance.removeModifier(id));
         }
     }
 

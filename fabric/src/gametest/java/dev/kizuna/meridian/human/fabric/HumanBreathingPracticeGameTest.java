@@ -4,6 +4,7 @@ import dev.kizuna.meridian.server.BreathingModifiers;
 import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathAction;
 import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathControl;
 import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringRequest;
+import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringResponse;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
@@ -204,6 +205,69 @@ public final class HumanBreathingPracticeGameTest {
                 }
             });
         });
+    }
+
+    @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)
+    public void breathingOpensAgainAfterWindedEnds(GameTestHelper context) {
+        // 岔气期间吐纳开不了；岔气一过不用睡觉、不用重登就能再开，但被打断的自动吐纳不自己接。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        context.assertTrue(beginBreathing(fixture, 1).hasView() && fixture.body().breathingActive(), "吐纳没开起来");
+        wind(fixture);
+        context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+            var refused = beginBreathing(fixture, 2);
+            context.assertTrue(refused.getFailure().getCode() == FailureCode.GATHERING_BUSY,
+                    "岔气还没过就能开吐纳：" + refused);
+            fixture.player.removeAllEffects();
+            context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+                try (fixture) {
+                    context.assertFalse(fixture.body().breathingActive(), "岔气打断的自动吐纳自己开了");
+                    var reopened = beginBreathing(fixture, 3);
+                    context.assertTrue(reopened.hasView() && fixture.body().breathingActive(),
+                            "岔气过了吐纳还是开不起来：" + reopened);
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)
+    public void windedEndingInBedWaitsForGettingUp(GameTestHelper context) {
+        // 躺着时岔气过了，修炼场景仍关着；起床才接回，这时能照常开吐纳。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        wind(fixture);
+        context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+            fixture.player.removeAllEffects();
+            context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+                context.assertFalse(fixture.body().gatheringConnected(), "还躺着就接回了修炼场景");
+                fixture.player.stopSleepInBed(false /* wakeImmediately */, true /* updateLevelForSleepingPlayers */);
+                context.runAfterDelay(WINDED_WAIT_TICKS, () -> {
+                    try (fixture) {
+                        var opened = beginBreathing(fixture, 1);
+                        context.assertTrue(opened.hasView() && fixture.body().breathingActive(),
+                                "起床后吐纳开不起来：" + opened);
+                    }
+                    context.succeed();
+                });
+            });
+        });
+    }
+
+    private static void wind(HumanTechniqueTestPlayer fixture) {
+        // 挂岔气的正式入口；测试玩家不走原版状态计时，过了由用例自己撤。
+        TechniqueAfflictions.apply(fixture.player,
+                TargetStatus.newBuilder().setStatusId(HumanDazeWinding.WINDED).build(), FULL_STRENGTH);
+    }
+
+    private static GatheringResponse beginBreathing(HumanTechniqueTestPlayer fixture, int sequence) {
+        // 和吐纳窗口勾着自动点「开始」一样。
+        var control = BreathControl.newBuilder().setAction(BreathAction.BEGIN_BREATHING)
+                .setAutomatic(true /* automatic */).setSequence(sequence);
+        return fixture.body().gather(HumanTechniqueHost.nowMillis(), GatheringRequest.newBuilder()
+                .setProtocolVersion(1).setRequestId(UUID.randomUUID().toString())
+                .setBodyId(fixture.player.getStringUUID()).setBreath(control).build());
     }
 
     @GameTest(environment = ENVIRONMENT, maxTicks = HumanGameTestTicks.DEFAULT_TIMEOUT)

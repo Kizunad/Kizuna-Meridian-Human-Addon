@@ -324,6 +324,25 @@ public class HumanHealthTest {
                 new ActionCatalog(List.of()), new MeridianOpeningCatalog(List.of()), caller -> false, new HumanDamage());
     }
 
+    @Test
+    public void wholeHitsAfterNaturalHealingAreCommitted() {
+        // 0.1.1.6 发布包上被拒过的几串：自然回血把左手停在整数差一点，再挨整数的一下。
+        double[][] cases = {{3.999999999999999, 4}, {2.999999999999999, 3}, {3.9999999999999982, 4},
+                {6.999999999999999, 7}, {5.999999999999999, 6}, {6.999999999999998, 7}};
+        for (double[] hit : cases) {
+            var worn = BodyProtobuf.toMessage(body()).toBuilder();
+            for (int index = 0; index < worn.getPartStatesCount(); index++) {
+                if (worn.getPartStates(index).getId().equals("left_hand")) {
+                    worn.setPartStates(index, worn.getPartStates(index).toBuilder().setHp(hit[0]));
+                }
+            }
+            var store = new InMemoryBodyStore(List.of(BodyProtobuf.fromMessage(worn.build())), List.of());
+            commit(handler(store), store, "whole-hit", BodyCommand.newBuilder().setDamageBody(DamageBody.newBuilder()
+                    .setSourceId("test:attack").setDamageType("minecraft:mob_attack").setKind(DamageKind.BLUNT)
+                    .setHit(HealthTarget.newBuilder().setPartId("left_hand")).setDamageHp(hit[1])));
+        }
+    }
+
     private static BodyCommand.Builder damage(HealthTarget target, double hp) {
         // 使用自定义分类验证精确目标的独立 HP；分层反应由另一条整体流程覆盖。
         return BodyCommand.newBuilder().setDamageBody(DamageBody.newBuilder().setSourceId("test:attack")

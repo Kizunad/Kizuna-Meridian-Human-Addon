@@ -9,6 +9,8 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeadRules;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeadSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegKnockbackKind;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrikeIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
@@ -112,6 +114,28 @@ public final class HumanFistGameTest {
                     assertSides(context, fixture, punch, mainArm, label);
                 }
             }
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void biteUsesHeadRulesAndNeverSwingsAnArm(GameTestHelper context) {
+        // 咬按书级头上伤害 × 倍率结算，不加双手、靴子那几项，也不挥手；对照：同一拳会挥手。
+        try (var fixture = new HumanCombatFixture(context)) {
+            var target = fixture.target(0, HumanCombatFixture.TARGET_DISTANCE);
+            EffectIntent fist = punch("front");
+            LimbStrikeIntent strike = fist.getLimbStrike();
+            var rules = HeadRules.newBuilder().setRequireGrounded(true /* requireGrounded */)
+                    .setBaseDamage(strike.getArmRules().getBaseDamage()).build();
+            fixture.human.player.swinging = false;
+            fixture.submit(fist.toBuilder().setLimbStrike(strike.toBuilder().clearArmRules().setHeadRules(rules)
+                    .setStrike(strike.getStrike().toBuilder().setHead(HeadSelection.HEAD_BITE))).build());
+            context.assertTrue(target.doses.size() == 1 && target.getHealth() < target.getMaxHealth(),
+                    "咬没有进入真实伤害链");
+            near(context, target.doses.get(0), BASE_DAMAGE * MULTIPLIER, "咬的剂量");
+            context.assertFalse(fixture.human.player.swinging, "咬的时候挥了手");
+            fixture.submit(punch("front"));
+            context.assertTrue(fixture.human.player.swinging, "对照的一拳没有挥手");
         }
         context.succeed();
     }

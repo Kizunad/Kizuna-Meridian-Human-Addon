@@ -13,6 +13,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Exploit;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeadSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LimbStrikeIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
@@ -29,6 +30,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
@@ -47,7 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/** 拳掌与腿共用的打击执行器；施放者可以是玩家或生物，敌我、声明目标和鞋由宿主给出。 */
+/** 拳掌、腿、咬和顶撞共用的打击执行器；施放者可以是玩家或生物，敌我、声明目标和鞋由宿主给出。 */
 public final class HumanLimbStrikes {
     /** 双手出拳在单手剂量上再乘的倍数。 */
     static final double BOTH_ARMS_FACTOR = 1.2;
@@ -73,17 +76,21 @@ public final class HumanLimbStrikes {
         LimbStrike strike = intent.getStrike();
         Map<String, Set<String>> groups = casts.computeIfAbsent(effect.getCastId(), ignored -> new HashMap<>());
         DamageSource source = declaredDamageSource(strike.getDamageTypeId());
-        double dose = dose(intent);
-        actor.swing(swingHand(strike));
+        HumanWornArms.Worn worn = HumanWornArms.forStrike(actor, strike, source);
+        double dose = dose(intent, worn);
+        if (strike.getLimbCase() != LimbStrike.LimbCase.HEAD) {
+            // 咬、顶撞不动手，不挥。
+            actor.swing(swingHand(strike));
+        }
         TechniqueAfflictions.backlash(actor, effect.getCastId(), strike.getCasterCost());
-        playAttackSound();
+        playAttackSound(strike);
         List<LivingEntity> candidates = candidates(effect, strike);
         TechniqueDodges.resolve(actor, effect, host::hittable, (target, origin) -> wouldHit(origin, strike),
                 candidates);
         List<String> selected = TechniqueStrikeTargets.select(strike, groups,
                 candidates.stream().map(LivingEntity::getStringUUID).toList());
         groups.computeIfAbsent(strike.getDedupGroup(), ignored -> new HashSet<>()).addAll(selected);
-        Hit hit = new Hit(effect, strike, source, (float) dose, intent.getHitSoundsList());
+        Hit hit = new Hit(effect, strike, source, (float) dose, intent.getHitSoundsList(), worn);
         try (var ignored = VanillaStrikeContext.attack(actor, source)) {
             for (LivingEntity target : candidates) {
                 if (selected.contains(target.getStringUUID())) {
@@ -91,8 +98,16 @@ public final class HumanLimbStrikes {
                 }
             }
         }
-        boolean wearsBoots = strike.getLimbCase() == LimbStrike.LimbCase.LEG && strike.getLastStrike();
-        if (wearsBoots) {
+        if (strike.getLastStrike()) {
+            wear(intent, worn);
+        }
+    }
+
+    private void wear(LimbStrikeIntent intent, HumanWornArms.Worn worn) {
+        // 用上了穿戴兵器就只磨它；没用上时腿法照旧磨靴子，拳不磨东西。
+        if (worn.present()) {
+            worn.wear();
+        } else if (intent.getStrike().getLimbCase() == LimbStrike.LimbCase.LEG) {
             host.wearBoots(intent.getLegRules().getDurabilityCost());
         }
     }
@@ -113,16 +128,21 @@ public final class HumanLimbStrikes {
         throw new IllegalArgumentException("肢击执行器只接受腿击或肢击意图");
     }
 
-    private double dose(LimbStrikeIntent intent) {
-        // 腿取书级基础伤害加靴子护甲项；拳只取书级空手伤害，双手再乘 1.2；最后乘本击倍率。
+    private double dose(LimbStrikeIntent intent, HumanWornArms.Worn worn) {
+        // 腿取书级基础伤害加靴子护甲项；拳只取书级空手伤害，双手再乘 1.2；咬、顶撞取书级头上伤害；最后乘本击倍率。
+        // 穿戴兵器的伤害加在书级基础上；腿上用了护腿铁靴就不再算靴子护甲，免得同一双靴子加两回；头上不算穿戴兵器。
         LimbStrike strike = intent.getStrike();
         double multiplier = strike.getMultiplier().getValue();
         if (strike.getLimbCase() == LimbStrike.LimbCase.LEG) {
             var rules = intent.getLegRules();
-            double base = rules.getBaseDamage().getValue() + rules.getArmorDamage().getValue() * host.bootArmor();
-            return base * multiplier;
+            double boots = worn.present() ? worn.spec().damage()
+                    : rules.getArmorDamage().getValue() * host.bootArmor();
+            return (rules.getBaseDamage().getValue() + boots) * multiplier;
         }
-        double base = intent.getArmRules().getBaseDamage().getValue() * multiplier;
+        if (strike.getLimbCase() == LimbStrike.LimbCase.HEAD) {
+            return intent.getHeadRules().getBaseDamage().getValue() * multiplier;
+        }
+        double base = (intent.getArmRules().getBaseDamage().getValue() + worn.spec().damage()) * multiplier;
         if (strike.getArm() == ArmSelection.BOTH_ARMS) {
             return base * BOTH_ARMS_FACTOR;
         }
@@ -164,7 +184,8 @@ public final class HumanLimbStrikes {
                 hit.source(), judgement, () -> TechniqueExploitScope.during(target, hit.source(), exploit,
                         () -> TechniquePlacementScope.land(actor, target, hit.source(), placement,
                                 () -> TechniqueShoveScope.quietly(target, hit.source(), shove,
-                                        () -> damage(hit, target, blocked))))));
+                                        () -> HumanWornArms.pierce(target, hit.worn(), HumanDirectStrikes.armorMultiplier(hit.strike()),
+                                                () -> damage(hit, target, blocked)))))));
         if (damaged || (blocked && hit.strike().getKnockbackWhenBlocked())) {
             HumanLimbKnockback.apply(new HumanLimbKnockback.Push(actor, target, hit.strike(), hit.source(),
                     hit.dose(), facing(hit.strike())));
@@ -220,10 +241,18 @@ public final class HumanLimbStrikes {
         return view.normalize().dot(toward.normalize()) > 0;
     }
 
-    private void playAttackSound() {
-        // 拳脚没有原版武器分类，统一播放一次拳掌带风声，类别由宿主按施放者给出。
-        actor.level().playSound(null, actor.getX(), actor.getY(), actor.getZ(), MeridianSounds.get("weapon.fist.swing"),
+    private void playAttackSound(LimbStrike strike) {
+        // 每次打击播放一次服务端出击声，类别由宿主按施放者给出。
+        actor.level().playSound(null, actor.getX(), actor.getY(), actor.getZ(), attackSound(strike),
                 host.soundSource(), ATTACK_SOUND_VOLUME, ATTACK_SOUND_PITCH);
+    }
+
+    private static SoundEvent attackSound(LimbStrike strike) {
+        // 拳脚没有原版武器分类，统一用拳掌带风声；咬有合口声，顶撞用撞开人的闷响。
+        if (strike.getLimbCase() != LimbStrike.LimbCase.HEAD) {
+            return MeridianSounds.get("weapon.fist.swing");
+        }
+        return strike.getHead() == HeadSelection.HEAD_BITE ? SoundEvents.FOX_BITE : SoundEvents.PLAYER_ATTACK_KNOCKBACK;
     }
 
     private List<LivingEntity> candidates(EffectIntent effect, LimbStrike strike) {
@@ -335,10 +364,10 @@ public final class HumanLimbStrikes {
     }
 
     private record Hit(EffectIntent effect, LimbStrike strike, DamageSource source, float dose,
-                       List<SoundCue> hitSounds) {
+                       List<SoundCue> hitSounds, HumanWornArms.Worn worn) {
         Hit scaled(double multiplier) {
             // 同一下换个剂量，别的照旧。
-            return new Hit(effect, strike, source, (float) (dose * multiplier), hitSounds);
+            return new Hit(effect, strike, source, (float) (dose * multiplier), hitSounds, worn);
         }
     }
 }

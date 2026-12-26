@@ -8,16 +8,25 @@ import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
 import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathAction;
 import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathControl;
+import dev.kizuna.meridian.protocol.pb.BreathingMessages.BreathingView;
 import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringRequest;
+import dev.kizuna.meridian.protocol.pb.GatheringMessages.GatheringResponse;
+import dev.kizuna.meridian.protocol.pb.GatheringMessages.InspectGathering;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostRequest;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.FatigueRelief;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.RestoreFatigue;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.BodyCommand;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestEnvelope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.world.entity.player.Player;
@@ -30,9 +39,15 @@ import net.minecraft.world.level.GameType;
  * 和原版跳过夜晚时叫醒所有人是同一个入口。宿主照常在服务 tick 末尾看到这些状态变化。
  */
 public final class HumanSleepGameTest {
-    private static final int TIMEOUT = 200;
+    private static final int TIMEOUT = 300;
     private static final long MILLIS_PER_TICK = 50;
     private static final int SLEEP_DURATION = 100;
+    /** 接上后给自动吐纳这么久去碰到第一颗粒子。 */
+    private static final int INTAKE_TICKS = 160;
+    /** 宿主每 5 tick 看一次要不要接上，多等一轮。 */
+    private static final int SETTLE_TICKS = 11;
+    private static final String DIAPHRAGM = "diaphragm";
+    private static final double DIAPHRAGM_WATTS = 30;
     /** 躺着比站着多等两轮额外恢复（每 20 tick 一轮）。 */
     private static final int BED_TICKS = 41;
     private static final String DESTROYED_PART = "left_lower_leg";
@@ -196,27 +211,248 @@ public final class HumanSleepGameTest {
     }
 
     @GameTest(maxTicks = TIMEOUT)
-    public void goingToBedInterruptsBreathing(GameTestHelper context) {
-        // 定下的规矩：躺下等于关掉修炼场景，吐纳结束；睡满的结果与之前在不在修炼无关。
+    public void fullSleepPausesAutomaticBreathingAndResumesIt(GameTestHelper context) {
+        // 用户 12-26：睡一觉起来自动吐纳要自己接上。躺着时照旧不吐纳，睡满的结果与之前在不在修炼无关。
         var fixture = new HumanTechniqueTestPlayer(context);
         HumanBodyViewTrafficGameTest.unlock(fixture);
-        var control = BreathControl.newBuilder().setAction(BreathAction.BEGIN_BREATHING)
-                .setAutomatic(true /* automatic */).setSequence(1).build();
-        var request = GatheringRequest.newBuilder().setProtocolVersion(1).setRequestId(UUID.randomUUID().toString())
-                .setBodyId(fixture.player.getStringUUID()).setBreath(control).build();
-        var response = fixture.body().gather(now(context), request);
-        context.assertTrue(response.hasView() && fixture.body().breathingActive(), "吐纳没开起来：" + response);
-        sleep(context, fixture, true, () -> {
+        begin(context, fixture, true /* automatic */);
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            context.assertTrue(!fixture.body().breathingActive() && !fixture.body().gatheringConnected(),
+                    "躺下后还在吐纳");
+            context.assertTrue(fixture.body().breathingToResume(), "躺下没记住自动吐纳开着");
+            setSleepCounter(fixture.player, SLEEP_DURATION);
+            context.runAfterDelay(1, () -> {
+                getUp(fixture);
+                context.runAfterDelay(1, () -> {
+                    context.assertTrue(fixture.body().breathingActive() && fixture.body().breathingAutomatic(),
+                            "睡满起床没接上自动吐纳");
+                    context.assertTrue(!fixture.body().breathingToResume(), "接上以后意图没清");
+                    context.assertTrue(overlays(fixture, HumanLang.SLEEP_RESTED_BREATHING) == 1
+                            && restedMessages(fixture) == 0 && overlays(fixture, HumanLang.BREATHING_RESUMED) == 0,
+                            "睡满又接上吐纳应只有一句合起来的提示");
+                    context.runAfterDelay(INTAKE_TICKS, () -> {
+                        try (fixture) {
+                            var breath = inspect(context, fixture);
+                            context.assertTrue(breath.getActive() && breath.getAbsorbedQi() > 0,
+                                    "接上以后没真的吸到气：" + breath.getStatus() + " " + breath.getAbsorbedQi());
+                        }
+                        context.succeed();
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void shortNapResumesAutomaticBreathing(GameTestHelper context) {
+        // 没睡满就起床（自己起来、被打醒、床没了，都是原版叫醒这一个入口）也接上。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        begin(context, fixture, true /* automatic */);
+        sleep(context, fixture, false, () -> {
             try (fixture) {
-                context.assertTrue(!fixture.body().breathingActive(), "睡了一觉吐纳还在继续");
-                var body = message(fixture);
-                for (var state : body.getTissueStatesList()) {
-                    context.assertTrue(state.getFatigue() == 0, "修炼中去睡，睡满后组织 " + state.getId() + " 仍有疲劳");
-                }
-                context.assertTrue(restedMessages(fixture) == 1, "修炼中去睡，睡满没有提示");
+                context.assertTrue(fixture.body().breathingActive(), "没睡满起床没接上自动吐纳");
+                context.assertTrue(overlays(fixture, HumanLang.BREATHING_RESUMED) == 1, "接上了没提示");
             }
             context.succeed();
         });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void onlyAutomaticBreathingResumes(GameTestHelper context) {
+        // 躺下前没开吐纳的、手动吐纳的、躺着时按了结束的，起床后都不许自己开。
+        var idle = new HumanTechniqueTestPlayer(context);
+        var manual = new HumanTechniqueTestPlayer(context);
+        var ended = new HumanTechniqueTestPlayer(context);
+        var all = List.of(idle, manual, ended);
+        all.forEach(HumanBodyViewTrafficGameTest::unlock);
+        begin(context, manual, false /* automatic */);
+        begin(context, ended, true /* automatic */);
+        all.forEach(fixture -> fixture.player.startSleeping(fixture.player.blockPosition()));
+        context.runAfterDelay(1, () -> {
+            context.assertTrue(ended.body().breathingToResume() && !manual.body().breathingToResume()
+                    && !idle.body().breathingToResume(), "躺下时记的意图不对");
+            send(context, ended, BreathControl.newBuilder().setAction(BreathAction.END_BREATHING).setSequence(2));
+            all.forEach(HumanSleepGameTest::getUp);
+            context.runAfterDelay(SETTLE_TICKS, () -> {
+                try (idle; manual; ended) {
+                    context.assertTrue(!idle.body().breathingActive(), "没开过吐纳，起床自己开了");
+                    context.assertTrue(!manual.body().breathingActive(), "手动吐纳起床自己开了");
+                    context.assertTrue(!ended.body().breathingActive(), "躺着时按了结束，起床又自己开了");
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void relogWhileAsleepResumesAfterGettingUp(GameTestHelper context) {
+        // 躺着下线：存档里带着意图；同一玩家再进来，人醒着就接上。
+        var first = new HumanTechniqueTestPlayer(context);
+        UUID id = first.player.getUUID();
+        HumanBodyViewTrafficGameTest.unlock(first);
+        begin(context, first, true /* automatic */);
+        first.player.startSleeping(first.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            first.close();
+            var saved = HumanWorldState.read(HumanTechniqueHost.state().save(new CompoundTag())).find(id);
+            context.assertTrue(saved.breathingToResume(), "存档读回来丢了躺下前的自动吐纳");
+            var again = new HumanTechniqueTestPlayer(context, id);
+            if (again.player.isSleeping()) {
+                getUp(again);
+            }
+            context.runAfterDelay(SETTLE_TICKS, () -> {
+                try (again) {
+                    context.assertTrue(again.body().breathingActive() && again.body().breathingAutomatic(),
+                            "睡着时重登，起来后没接上自动吐纳");
+                    context.assertTrue(overlays(again, HumanLang.BREATHING_RESUMED) == 1, "重登接上了没提示");
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void leavingAwakeStillEndsAutomaticBreathing(GameTestHelper context) {
+        // 没睡觉的断线照旧结束自动吐纳，再进来不自己开。
+        var first = new HumanTechniqueTestPlayer(context);
+        UUID id = first.player.getUUID();
+        HumanBodyViewTrafficGameTest.unlock(first);
+        begin(context, first, true /* automatic */);
+        first.close();
+        var again = new HumanTechniqueTestPlayer(context, id);
+        context.runAfterDelay(SETTLE_TICKS, () -> {
+            try (again) {
+                context.assertTrue(!again.body().breathingActive(), "清醒着重登后自动吐纳自己开了");
+            }
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void travelFromBedResumesAutomaticBreathing(GameTestHelper context) {
+        // 躺着时被传送去别的维度，起身后在新维度接上。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        begin(context, fixture, true /* automatic */);
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            HumanBodyViewTrafficGameTest.travelToNether(context, fixture);
+            if (fixture.player.isSleeping()) {
+                getUp(fixture);
+            }
+            context.runAfterDelay(SETTLE_TICKS, () -> {
+                try (fixture) {
+                    context.assertTrue(fixture.body().breathingActive(), "从床上换维度，起来后没接上自动吐纳");
+                }
+                context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void tiredDiaphragmWaitsThenResumes(GameTestHelper context) {
+        // 起床时膈肌耐力在暂停线下：不硬开，窗口里自动仍勾着；养回来再自己接上。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        begin(context, fixture, true /* automatic */);
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            exhaustDiaphragm(context, fixture);
+            getUp(fixture);
+            context.runAfterDelay(1, () -> {
+                var waiting = inspect(context, fixture);
+                context.assertTrue(!waiting.getActive() && waiting.getAutomatic()
+                                && waiting.getStatus().equals(HumanBreathingIntent.WAITING_STAMINA),
+                        "耐力不够时应等着：" + waiting.getActive() + " " + waiting.getAutomatic() + " "
+                                + waiting.getStatus() + " " + waiting.getStaminaRatio());
+                context.assertTrue(overlays(fixture, HumanLang.BREATHING_RESUMED) == 0, "还没接上就提示了");
+                restDiaphragm(context, fixture);
+                context.runAfterDelay(SETTLE_TICKS, () -> {
+                    try (fixture) {
+                        context.assertTrue(fixture.body().breathingActive(), "耐力养回来没接上自动吐纳");
+                        context.assertTrue(overlays(fixture, HumanLang.BREATHING_RESUMED) == 1, "接上了没提示");
+                    }
+                    context.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void windedInBedDropsTheResume(GameTestHelper context) {
+        // 岔气那条路照旧：打断的自动吐纳不自己接，躺着时挨上也一样。
+        var fixture = new HumanTechniqueTestPlayer(context);
+        HumanBodyViewTrafficGameTest.unlock(fixture);
+        begin(context, fixture, true /* automatic */);
+        fixture.player.startSleeping(fixture.player.blockPosition());
+        context.runAfterDelay(1, () -> {
+            context.assertTrue(fixture.body().breathingToResume(), "躺下没记住自动吐纳开着");
+            TechniqueAfflictions.apply(fixture.player,
+                    TargetStatus.newBuilder().setStatusId(HumanDazeWinding.WINDED).build(), 1 /* scale */);
+            context.runAfterDelay(2, () -> {
+                getUp(fixture);
+                context.runAfterDelay(SETTLE_TICKS, () -> {
+                    try (fixture) {
+                        context.assertTrue(!fixture.body().breathingActive(), "岔气打断的自动吐纳起床又开了");
+                    }
+                    context.succeed();
+                });
+            });
+        });
+    }
+
+    private static void begin(GameTestHelper context, HumanTechniqueTestPlayer fixture, boolean automatic) {
+        // 和吐纳窗口点「开始」一样。
+        var response = send(context, fixture, BreathControl.newBuilder().setAction(BreathAction.BEGIN_BREATHING)
+                .setAutomatic(automatic).setSequence(1));
+        context.assertTrue(response.hasView() && fixture.body().breathingActive(), "吐纳没开起来：" + response);
+    }
+
+    private static GatheringResponse send(GameTestHelper context, HumanTechniqueTestPlayer fixture,
+                                          BreathControl.Builder control) {
+        return fixture.body().gather(now(context), GatheringRequest.newBuilder().setProtocolVersion(1)
+                .setRequestId(UUID.randomUUID().toString()).setBodyId(fixture.player.getStringUUID())
+                .setBreath(control).build());
+    }
+
+    private static BreathingView inspect(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
+        // 和打开吐纳窗口时的查询一样，不改吐纳。
+        var response = fixture.body().gather(now(context), GatheringRequest.newBuilder().setProtocolVersion(1)
+                .setRequestId(UUID.randomUUID().toString()).setBodyId(fixture.player.getStringUUID())
+                .setInspect(InspectGathering.getDefaultInstance()).build());
+        context.assertTrue(response.hasView(), "查不到吐纳：" + response);
+        return response.getView().getBreathing();
+    }
+
+    private static void getUp(HumanTechniqueTestPlayer fixture) {
+        fixture.player.stopSleepInBed(false /* wakeImmediately */, true /* updateLevelForSleepingPlayers */);
+    }
+
+    private static void exhaustDiaphragm(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
+        // 走可信活动记膈肌做功，直到疲劳占到耐力的四成（余六成，低于八成的暂停线）。
+        fixture.body().settle(now(context));
+        double endurance = message(fixture).getStructure().getTissuesList().stream()
+                .filter(tissue -> tissue.getId().equals(DIAPHRAGM)).findFirst().orElseThrow()
+                .getCapacity().getEnduranceJoules();
+        fixture.body().applyInheritance(BodyActivity.newBuilder()
+                .addEfforts(ActivityEffort.newBuilder().setTissueId(DIAPHRAGM)
+                        .setWatts(DIAPHRAGM_WATTS).setSeconds(endurance * 0.4 / DIAPHRAGM_WATTS)).build());
+        context.assertTrue(tissue(fixture, DIAPHRAGM) > 0, "膈肌没累着");
+    }
+
+    private static void restDiaphragm(GameTestHelper context, HumanTechniqueTestPlayer fixture) {
+        // 用健康事务把膈肌疲劳清掉，等于歇够了。
+        fixture.body().settle(now(context));
+        var body = message(fixture);
+        var relief = RestoreFatigue.newBuilder().setSourceId(HumanSleep.SOURCE_ID)
+                .addDoses(FatigueRelief.newBuilder().setTissueId(DIAPHRAGM).setAmount(tissue(fixture, DIAPHRAGM)));
+        var response = fixture.body().applyHealth(now(context), RequestEnvelope.newBuilder().setProtocolVersion(1)
+                .setRequestId(UUID.randomUUID().toString())
+                .setBodyCommand(BodyCommand.newBuilder().setBodyId(body.getId())
+                        .setExpectedRevision(body.getRevision()).setRestoreFatigue(relief)).build());
+        context.assertTrue(!response.hasFailure(), "清膈肌疲劳被拒：" + response);
     }
 
     @GameTest(maxTicks = TIMEOUT)
@@ -326,12 +562,17 @@ public final class HumanSleepGameTest {
     }
 
     private static long restedMessages(HumanTechniqueTestPlayer fixture) {
+        return overlays(fixture, HumanLang.SLEEP_RESTED);
+    }
+
+    private static long overlays(HumanTechniqueTestPlayer fixture, String key) {
+        // 发到动作条的某一句有几条。
         return fixture.connection.packets().stream()
                 .filter(ClientboundSystemChatPacket.class::isInstance)
                 .map(ClientboundSystemChatPacket.class::cast)
                 .filter(ClientboundSystemChatPacket::overlay)
                 .filter(packet -> packet.content().getContents() instanceof TranslatableContents contents
-                        && contents.getKey().equals(HumanLang.SLEEP_RESTED))
+                        && contents.getKey().equals(key))
                 .count();
     }
 

@@ -155,6 +155,7 @@ public final class HumanFabric implements ModInitializer {
         HumanInjuryParts.initialize();
         HumanDazeWinding.initialize();
         HumanFooting.initialize();
+        HumanWornArms.initialize();
         HumanPracticeFacts.initialize();
         HumanControl.initialize();
         CultivationStateTrigger.register();
@@ -511,6 +512,7 @@ public final class HumanFabric implements ModInitializer {
         if (grant == BasicBreathingGrant.ABSENT && !(reading.getQiNotesRead() && reading.getGatheringScrollRead())) {
             animations.stop(player);
             receipts.forget(id);
+            body.forgetBreathing();
             body.connectGathering(millis(player.level().getServer()), response -> sendGathering(player, response));
             state.setDirty();
         }
@@ -856,6 +858,10 @@ public final class HumanFabric implements ModInitializer {
                 HumanPlayerBody body = state.find(playerId);
                 if (body != null) {
                     long now = millis(server);
+                    if (!sleep.inBed(playerId)) {
+                        // 清醒着下线照旧结束自动吐纳；躺着下线的留着，再进来起床后接上。
+                        body.forgetBreathing();
+                    }
                     body.disconnectGathering(now);
                     body.observe(now, HumanPlayerBody.Motion.IDLE);
                     body.settle(now);
@@ -881,6 +887,7 @@ public final class HumanFabric implements ModInitializer {
         // 同 UUID 继续使用原身体，复活失败仍走统一宿主错误处理。
         try {
             HumanPlayerBody body = requireBody(player.getUUID());
+            body.forgetBreathing();
             if (!body.snapshot().vitality().dead()) {
                 return;
             }
@@ -924,10 +931,28 @@ public final class HumanFabric implements ModInitializer {
         }
     }
 
+    private boolean rejoinGathering(ServerPlayer player, HumanPlayerBody body, long millis) {
+        // 岔气断开的修炼场景等岔气过了接回来，不接的话再开吐纳会一直回忙。只接空场景，打断的吐纳由玩家自己再开。
+        // 躺着的由起床接，死了的由重生接。
+        if (body.gatheringConnected() || sleep.inBed(player.getUUID()) || body.snapshot().vitality().dead()
+                || HumanDazeWinding.active(player)) {
+            return false;
+        }
+        receipts.forget(player.getUUID());
+        body.connectGathering(millis, response -> sendGathering(player, response));
+        body.publishGathering();
+        return true;
+    }
+
     private void changeDimension(ServerPlayer player) {
         // 交接回调位于目标世界，先以身体当前保存的源维度倍率结算到交接时刻。
         if (state != null && !failed.contains(player.getUUID())) {
             state.selectEnvironment(player, millis(player.level().getServer()));
+            HumanPlayerBody body = state.find(player.getUUID());
+            if (body != null && !sleep.inBed(player.getUUID())) {
+                // 清醒着换维度照旧结束自动吐纳；从床上被带走的，起身后照样接上。
+                body.forgetBreathing();
+            }
         }
         resetGathering(player);
     }
@@ -961,6 +986,7 @@ public final class HumanFabric implements ModInitializer {
                 HumanPlayerBody.Motion motion = observer.sample(player);
                 boolean changed = body.observe(millis, motion, observer.moved());
                 changed |= sleep.tick(player, body, millis, server.getTickCount());
+                changed |= rejoinGathering(player, body, millis);
                 HumanTempo.update(player, body.snapshot(), millis);
                 HumanTechniqueHost.recoverIfDead(player);
                 if (changed || breathingChanged) {

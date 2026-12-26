@@ -18,6 +18,7 @@ public final class HumanOpeningViews {
     private static final int MILLIS_PER_TENTH = 100;
     private static final double MILLIS_PER_SECOND = 1_000.0;
     private static final int MILLIS_DECIMALS = 3;
+    private static final double PERCENT = 100;
 
     private static String targetSeconds(long millis) {
         // 整十分之一秒保留原来的一位小数，其余精确到身体时钟的毫秒。
@@ -88,6 +89,17 @@ public final class HumanOpeningViews {
             result.addMeters(effort(body, effort));
         }
 
+        // 准备阶段逐条写明卡在哪里、差多少；条件齐了但任务还没重算的那一刻只写等待计时。
+        var waits = new ArrayList<String>();
+        double targetFraction = targetProgress.getFraction() * conditions.getTargetStartFraction();
+        if (preparation < 1) {
+            waits.add(shortfall("全身经脉储量", bodyOccupied / bodyCapacity, conditions.getBodyStartFraction()));
+        }
+        if (!targetReady) {
+            waits.add(shortfall("目标经脉储量", targetFraction, conditions.getTargetStartFraction()));
+        }
+        waits.addAll(intakeWaits(body, conditions));
+
         // 只有 HOLDING 才累计连续适应；跌破 60% 后由权威策略把计时清零。
         OperationMeterState holdState = METER_WAITING;
         String holdReason = "目标与全身占用满足后开始；跌破维持线会清零计时";
@@ -97,10 +109,8 @@ public final class HumanOpeningViews {
         } else if (adapting) {
             holdState = METER_RUNNING;
             holdReason = "正在维持计时；保持吐纳并维持储量";
-        } else if (running && !targetReady) {
-            holdReason = "目标经脉尚未达到启动储量";
-        } else if (running && intakeProgress.getFraction() < 1) {
-            holdReason = "等待吸入新的灵气，维持计时已重置";
+        } else if (running) {
+            holdReason = waits.isEmpty() ? "条件已满足，等待计时开始" : "还差：" + String.join("；", waits);
         }
         result.addMeters(meter("hold", "维持计时", ratio(heldMillis, requiredMillis), holdState,
                 String.format(Locale.ROOT, "维持计时 %.1f / %s 秒；%s", heldMillis / MILLIS_PER_SECOND,
@@ -111,10 +121,14 @@ public final class HumanOpeningViews {
         boolean canStart = !active && !opened && rejection == FailureCode.FAILURE_CODE_UNSPECIFIED;
         boolean enabled = !body.getVitality().getDead() && (running || canStart);
         String hint = "保持吐纳并等待真元沿通路汇聚";
+        if (running && !adapting && !waits.isEmpty()) {
+            hint = "还差：" + String.join("；", waits);
+        }
         String status = opened ? "经脉已通" : "等待开脉";
         if (sameTask) {
             status = switch (body.getOpeningTask().getStatus()) {
-                case OPENING_PREPARING -> targetReady ? "请持续吐纳 · 计时已重置" : "真元汇聚中 · 暂未计时";
+                case OPENING_PREPARING -> targetReady && preparation >= 1
+                        ? "等待吸入灵气 · 暂未计时" : "真元汇聚中 · 暂未计时";
                 case OPENING_HOLDING -> "开脉适应中";
                 case OPENING_COMPLETED -> "开脉完成";
                 case OPENING_PAUSED -> "开脉已暂停";
@@ -155,21 +169,48 @@ public final class HumanOpeningViews {
         double fraction = 1;
         var hints = new ArrayList<String>();
         for (IntakeRequirement intake : conditions.getIntakesList()) {
-            long sinceMillis = body.getSettledAt().getElapsedMillis() - intake.getWindowMillis();
-            double received = 0;
-            if (sameTask) {
-                received = body.getOpeningTask().getIntakeSamplesList().stream()
-                        .filter(sample -> intake.getOrganIdsList().contains(sample.getOrganId()))
-                        .filter(sample -> sample.getAtMillis() > sinceMillis)
-                        .mapToDouble(OpeningIntakeSample::getQi).sum();
-            }
-            double required = intake.getMinimumQiPerSecond() * intake.getWindowMillis() / 1000.0;
+            double received = sameTask ? received(body, intake) : 0;
+            double required = requiredQi(intake);
             fraction = Math.min(fraction, ratio(received, required));
             hints.add(String.format(Locale.ROOT, "最近 %.1f 秒吸入 %.3f / %.3f 灵气",
                     intake.getWindowMillis() / 1000.0, received, required));
         }
         return meter("intake", "持续摄入", fraction, fraction >= 1 ? METER_READY : METER_WAITING,
-                String.join("；", hints) + "。过久没有摄入会重置连续计时");
+                String.join("；", hints) + "。经脉已满时吸到的灵气也算；过久没有吸入会重置连续计时");
+    }
+
+    private static double received(BodySnapshot body, IntakeRequirement intake) {
+        // 时间窗内真实吸到的原始灵气，和人体策略的判定同一口径。
+        long sinceMillis = body.getSettledAt().getElapsedMillis() - intake.getWindowMillis();
+        return body.getOpeningTask().getIntakeSamplesList().stream()
+                .filter(sample -> intake.getOrganIdsList().contains(sample.getOrganId()))
+                .filter(sample -> sample.getAtMillis() > sinceMillis)
+                .mapToDouble(OpeningIntakeSample::getQi).sum();
+    }
+
+    private static double requiredQi(IntakeRequirement intake) {
+        return intake.getMinimumQiPerSecond() * intake.getWindowMillis() / MILLIS_PER_SECOND;
+    }
+
+    private static List<String> intakeWaits(BodySnapshot body, HumanOpeningConditions conditions) {
+        // 只列没达标的摄入要求。
+        return conditions.getIntakesList().stream()
+                .filter(intake -> ratio(received(body, intake), requiredQi(intake)) < 1)
+                .map(intake -> String.format(Locale.ROOT, "最近 %.0f 秒吸入 %.3f 灵气，需 %.3f，差 %.3f",
+                        intake.getWindowMillis() / MILLIS_PER_SECOND, received(body, intake), requiredQi(intake),
+                        gap(received(body, intake), requiredQi(intake), 1_000)))
+                .toList();
+    }
+
+    private static String shortfall(String label, double current, double required) {
+        // 储量按占用体积的百分比写，和启动线同一单位。
+        return String.format(Locale.ROOT, "%s %.1f%%，需 %.0f%%，差 %.1f%%", label, current * PERCENT,
+                required * PERCENT, gap(current * PERCENT, required * PERCENT, 10));
+    }
+
+    private static double gap(double current, double required, double steps) {
+        // 向上取到显示的末位，没达标时不会写成差 0。
+        return Math.ceil((required - current) * steps) / steps;
     }
 
     private static MeridianOperationMeter effort(BodySnapshot body, OpeningEffort effort) {

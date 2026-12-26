@@ -93,6 +93,18 @@ Damage 的 `DamageInput.guarded` 提供本击冻结的 body/cast 身份，匹配
 
 腿的剂量是 `(base_damage + armor_damage × boot_armor) × 本击倍率`；拳的剂量是书级
 `arm_rules.base_damage × 本击倍率`，`BOTH_ARMS` 再乘 1.2。手里的东西不参与出拳伤害，也不扣耐久。
+
+穿在手脚上的兵器（拳套、指套、爪、护腿铁靴）由 `HumanWornArms` 加进上面的书级基础伤害，再乘本击倍率：
+
+- 物品数据是 `data/<命名空间>/worn_arms/<物品>.json`，四项都要写：`form`（`fist`、`finger`、`claw`、`leg`）、`damage`（加多少）、
+  `armor_multiplier`（对方局部护甲乘几，0 到 1，1 是不破甲）、`durability_cost`（整式末击磨多少）。写错的那一份不生效，日志报文件名。
+- 手臂的式默认算拳，腿的式默认算腿；伤害类型带 `#meridian_human:hand_form/finger`、`claw` 的改算指、爪，
+  带 `none` 的（肘、膝、擒拿、摔）什么都不加。同类只取加伤最多的一件。
+- 腿法用上护腿铁靴时不再加靴子护甲那一项，也只磨它。
+- 破甲只在这一下结算期间对挨打的人生效，和透劲的护甲倍数相乘，合起来不低于 0.2。
+- 玩家空手普通左键取拳、指、爪里最强的一件，加在原版攻击力上，照原版攻击冷却打折，打中才磨。
+- 身上穿了哪几件由 `HumanWornArms.registerReader` 登记的读取器给出，玩家和生物走同一个口子；脚部装备栏已由 Human 自己读。
+
 `damage_type_id` 是目录提供的完整命名空间 ID，Human 直接解析该 ID 查 Damage 注册表，不附加固定命名空间。
 整次打击包在 `VanillaStrikeContext.attack` 里，Damage 按声明的类型结算出力侧系数和疲劳。
 

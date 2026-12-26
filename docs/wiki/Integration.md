@@ -149,7 +149,7 @@ Minecraft 原版事件由独立 Meridian Vanilla Damage Addon 接线：护甲阶
 
 睡满一觉醒来（`meridian-human-sleep.toml`）：活着的部位回上限的 `part_heal_ratio`，照原版回血扣饱食度；HP 归零的部位回上限的 `zeroed_part_sleep_ratio`（默认 0.05），组织、器官低于上限的回上限的 `tissue_organ_sleep_ratio`（默认 0.05），这两项不扣饱食度。老配置文件缺这两项时按默认值。医疗只是让它们好得更快。
 
-落点的后果（`meridian-human-daze.toml`）：式上写了落点、这一下落在头部组挂功法库的 `meridian_technique:dazed`（眩晕），落在躯干组挂 `meridian_technique:winded`（岔气）；普通攻击不挂。份额 = 这一下扣的 HP ÷ 打中部位上限，低于 `min_share` 不挂；档位 = 份额 × 施放者身体加成 ÷ 部位挨打后剩下的 HP 比例（不低于 `min_capability`）÷ `full_share`，不超过 `max_scale`，状态强度和时长都乘它。岔气挂到玩家身上时照睡觉那样收功、断开运功吐纳，并在下一刻起、状态时长内把每块肌肉的回复和呼吸器官的摄入乘功法库给的倍数（能力修饰，ID 前缀 `meridian_human_host:winded/`）。拳脚的身体加成由 `HumanLimbStrikes` 带进伤害观察方。
+落点的后果（`meridian-human-daze.toml`）：式上写了落点、这一下落在头部组挂功法库的 `meridian_technique:dazed`（眩晕），落在躯干组挂 `meridian_technique:winded`（岔气）；普通攻击不挂。份额 = 这一下扣的 HP ÷ 打中部位上限，低于 `min_share` 不挂；档位 = 份额 × 施放者身体加成 ÷ 部位挨打后剩下的 HP 比例（不低于 `min_capability`）÷ `full_share`，不超过 `max_scale`，状态强度和时长都乘它。岔气挂到玩家身上时照睡觉那样收功、断开运功吐纳，并在下一刻起、状态时长内把每块肌肉的回复和呼吸器官的摄入乘功法库给的倍数（能力修饰，ID 前缀 `meridian_human_host:winded/`）。岔气结束后下一刻接回修炼场景，玩家可以再开吐纳，打断的那次不自动续；期间点开始回 `GATHERING_BUSY`；躺着的等起床接回。拳脚的身体加成由 `HumanLimbStrikes` 带进伤害观察方。
 
 时机（截击、加重，规则见功法库 `Contracts.md`）：拳脚由 `HumanLimbStrikes` 在扣血前判窗口，加重的倍率乘进剂量，击退和状态都按加重后的算；真打中、没被盾挡住才断式和上硬直。行矢由 `HumanArrowTiming` 带着时机和撒放时的身体加成飞，射中那一刻才判，所以撒放以后对方才起手也算截击；它写进箭的存档键 `meridian_human:timing`，坏档当没有时机。`HumanTimingGameTest` 保护拳截击、箭截击、收招加重和存读。
 

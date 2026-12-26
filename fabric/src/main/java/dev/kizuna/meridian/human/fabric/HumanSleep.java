@@ -30,6 +30,7 @@ import net.minecraft.world.food.FoodData;
  * 玩家睡觉恢复。宿主每 tick 看一次谁在床上：
  * <ul>
  *   <li>躺下那一刻按「关掉修炼场景」处理：结束吐纳和维持吐纳的功法、暂停开脉。睡着时不修炼，睡醒的结果与修炼无关。</li>
+ *   <li>躺下时自动吐纳开着的，记在身体上（跟存档走），起床后自己接上；耐力不够、肺炼没收尾就等着。手动吐纳不接。</li>
  *   <li>躺着期间每秒给未被动作占用的组织、器官额外卸一点疲劳，合起来是更短半衰期的指数恢复。</li>
  *   <li>从「睡足」状态起床（原版跳过夜晚，或在床上躺满睡足时长）算睡满一觉：疲劳清掉、还活着的部位回血、扣饱食度、动作条提示。
  *       同一夜只算一次。</li>
@@ -39,6 +40,8 @@ import net.minecraft.world.food.FoodData;
 final class HumanSleep {
     static final String SOURCE_ID = "human:sleep";
     private static final int TICKS_PER_BED_STEP = 20;
+    /** 起床后没能马上接上自动吐纳时，每隔这么久再看一次，和自动吐纳等耐力的间隔（250 毫秒）一样。 */
+    private static final int TICKS_PER_RESUME_CHECK = 5;
     private static final double MILLIS_PER_SECOND = 1000;
     private static final int MAX_FATIGUE_DOSES = 32;
     private static final int MAX_HEAL_DOSES = 256;
@@ -84,23 +87,45 @@ final class HumanSleep {
             return false;
         }
         if (bed == null) {
-            return false;
+            // 睡着时下线再进来的、起床时条件不够的，都在这里接。
+            if (!body.breathingToResume() || tickCount % TICKS_PER_RESUME_CHECK != 0) {
+                return false;
+            }
+            boolean resumed = body.resumeBreathing(millis);
+            if (resumed) {
+                player.sendOverlayMessage(Component.translatable(HumanLang.BREATHING_RESUMED));
+            }
+            return resumed;
         }
         beds.remove(id);
         // 原版躺满 100 tick 就算睡足，起床再躺不用等；同一夜只有第一次睡满算数，反复小睡不再清疲劳、回血。
         boolean counted = bed.sleptLongEnough && !Long.valueOf(bed.night).equals(rested.get(id));
+        boolean restored = false;
         if (counted) {
             rested.put(id, bed.night);
-            wake(player, body, millis);
+            restored = wake(player, body, millis);
         }
         // 不管睡没睡满，起床都把修炼场景接回去，玩家可以照常开吐纳。
         getUp.accept(player);
-        return counted;
+        boolean resumed = body.resumeBreathing(millis);
+        // 动作条只留得住最后一句，睡满又接上了吐纳就合成一句说。
+        if (restored) {
+            player.sendOverlayMessage(Component.translatable(
+                    resumed ? HumanLang.SLEEP_RESTED_BREATHING : HumanLang.SLEEP_RESTED));
+        } else if (resumed) {
+            player.sendOverlayMessage(Component.translatable(HumanLang.BREATHING_RESUMED));
+        }
+        return counted || resumed;
     }
 
     private static long night(ServerPlayer player) {
         // 按上床时主世界的时刻算是哪一夜：正午到下一个正午之间算同一夜，跳夜后的清晨仍属于刚过去的那一夜。
         return Math.floorDiv(player.level().getOverworldClockTime() - NOON, TICKS_PER_DAY);
+    }
+
+    boolean inBed(UUID playerId) {
+        // 从躺下到宿主结算起床之间都算，被传送走、断线时原版已经先叫醒了也算。
+        return beds.containsKey(playerId);
     }
 
     void forget(UUID playerId) {
@@ -110,6 +135,7 @@ final class HumanSleep {
 
     private static void interruptCultivation(ServerPlayer player, HumanPlayerBody body, long millis) {
         // 和关掉修炼场景走同一条收尾：已入脉、在途的真元都留在身体里。
+        body.rememberBreathing(millis);
         HumanBreathingPractice.end(player);
         body.disconnectGathering(millis);
     }
@@ -161,11 +187,11 @@ final class HumanSleep {
         return restore(body, millis, doses);
     }
 
-    private static void wake(ServerPlayer player, HumanPlayerBody body, long millis) {
+    private static boolean wake(ServerPlayer player, HumanPlayerBody body, long millis) {
         body.settle(millis);
         BodyMessages.BodySnapshot snapshot = BodyProtobuf.toMessage(body.snapshot());
         if (snapshot.getVitality().getDead()) {
-            return;
+            return false;
         }
         HumanSleepRules rules = HumanSleepRules.configured();
         List<FatigueRelief> doses = new ArrayList<>();
@@ -183,7 +209,7 @@ final class HumanSleep {
         }
         restore(body, millis, doses);
         heal(player, body, millis, snapshot, rules);
-        player.sendOverlayMessage(Component.translatable(HumanLang.SLEEP_RESTED));
+        return true;
     }
 
     private static void heal(ServerPlayer player, HumanPlayerBody body, long millis,

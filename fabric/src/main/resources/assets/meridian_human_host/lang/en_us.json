@@ -38,6 +38,8 @@
   "commands.meridian_human_host.body.realm.name.wandering_qi": "Wandering Qi",
   "commands.meridian_human_host.body.realm.name.true_qi": "True Qi",
   "meridian_human_host.sleep.rested": "Slept well. You feel rested.",
+  "meridian_human_host.sleep.rested_breathing": "Slept well. You feel rested, and automatic breathing has resumed.",
+  "meridian_human_host.breathing.resumed": "Automatic breathing resumed",
   "meridian_tag.human.hand_meridian": "Arm Meridians",
   "meridian_tag.human.foot_meridian": "Leg Meridians",
   "meridian_tag.human.meridian_wood": "Wood Meridians",
